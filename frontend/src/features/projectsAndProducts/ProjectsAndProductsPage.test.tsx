@@ -4,7 +4,7 @@
  * page's half of "An active project past its end date is flagged".
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
 import { ProjectsAndProductsPage } from './ProjectsAndProductsPage';
@@ -13,6 +13,7 @@ import { en } from '../../i18n/en';
 import { pl } from '../../i18n/pl';
 import type { Language } from '../../i18n/languages';
 import type { Member, TeamDetail } from '../../api/teams';
+import type { EmployeeSuggestion } from '../../api/employees';
 import type { Project } from '../../api/projects';
 import type { Product } from '../../api/products';
 
@@ -79,10 +80,12 @@ function errorResponse(status: number, field: string | null, code: string) {
 function serve(
   state: { projects: Project[]; products: Product[] },
   writes: Partial<Record<string, () => Response>> = {},
+  found: EmployeeSuggestion[] = [],
 ) {
   fetchMock.mockImplementation((url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     if (method !== 'GET') return Promise.resolve(writes[method]?.());
+    if (url.startsWith('/api/employees')) return Promise.resolve(jsonResponse(found));
     if (url.endsWith('/projects')) return Promise.resolve(jsonResponse(state.projects));
     if (url.endsWith('/products')) return Promise.resolve(jsonResponse(state.products));
     return Promise.resolve(jsonResponse(TEAM));
@@ -266,5 +269,42 @@ describe('The projects and products page leads back', () => {
       '/teams',
     );
     expect(screen.queryByRole('link', { name: en.back.board })).not.toBeInTheDocument();
+  });
+});
+
+/** "Email fields suggest recorded employees" in specs/team-membership, on this page. */
+describe('the manager field suggests recorded employees', () => {
+  it('A project manager is chosen from the suggestions', async () => {
+    const user = userEvent.setup();
+    const state = { projects: [] as Project[], products: [] as Product[] };
+    const ewa: EmployeeSuggestion = {
+      id: 'emp-ewa',
+      email: 'ewa@example.com',
+      display_name: 'Ewa Nowak',
+    };
+    serve(state, { POST: () => jsonResponse(project(), 201) }, [ewa]);
+    await renderPage(LEADER);
+    await screen.findByRole('heading', { name: 'Projects and products of Platform' });
+
+    await user.click(screen.getByRole('button', { name: list.addProject }));
+    const dialog = screen.getByRole('dialog', { name: list.addProject });
+    await user.type(within(dialog).getByLabelText(common.code), 'PRJ-042');
+    await user.type(within(dialog).getByLabelText(common.name), 'Billing rewrite');
+    const manager = within(dialog).getByLabelText(list.managerEmail);
+    await user.type(manager, 'ewa');
+    const options = () =>
+      [...document.querySelectorAll(`#${manager.getAttribute('list')} option`)].map((option) => [
+        option.getAttribute('value'),
+        option.textContent,
+      ]);
+    await waitFor(() => expect(options()).toEqual([['ewa@example.com', 'Ewa Nowak']]));
+    // Choosing it fills the field with its email, as the browser does.
+    fireEvent.change(manager, { target: { value: 'ewa@example.com' } });
+    await user.type(within(dialog).getByLabelText(common.startDate), '2026-09-01');
+    await user.type(within(dialog).getByLabelText(common.endDate), '2027-03-31');
+    await user.click(within(dialog).getByRole('button', { name: list.save }));
+
+    await waitFor(() => expect(requests('POST')).toHaveLength(1));
+    expect(requests('POST')[0]?.body).toMatchObject({ manager_email: 'ewa@example.com' });
   });
 });

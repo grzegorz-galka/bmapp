@@ -4,7 +4,7 @@
  * two registration scenarios are in TeamsPage.test.tsx.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
 import { TeamMembersPage } from './TeamMembersPage';
@@ -13,6 +13,7 @@ import { en } from '../../i18n/en';
 import { pl } from '../../i18n/pl';
 import type { Language } from '../../i18n/languages';
 import type { Member, TeamDetail } from '../../api/teams';
+import type { EmployeeSuggestion } from '../../api/employees';
 import controls from '../../styles/controls.module.css';
 
 const TEAM_ID = 'team-1';
@@ -55,14 +56,34 @@ function errorResponse(status: number, field: string | null, code: string, messa
 }
 
 /**
- * Answers the page's requests: GET with `team`, and each mutation with
- * whatever the test queued for its method.
+ * Answers the page's requests: GET with `team`, a search for employees with
+ * `found`, and each mutation with whatever the test queued for its method.
  */
-function serve(team: Response, mutations: Partial<Record<string, Response>> = {}) {
-  fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+function serve(
+  team: Response,
+  mutations: Partial<Record<string, Response>> = {},
+  found: EmployeeSuggestion[] = [],
+) {
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
+    if (method === 'GET' && url.startsWith('/api/employees')) {
+      return Promise.resolve(jsonResponse(found));
+    }
     return Promise.resolve(method === 'GET' ? team : mutations[method]);
   });
+}
+
+/** What the new-member field suggests, as [email, display name] pairs. */
+function suggested(): [string, string][] {
+  return [...document.querySelectorAll('#member-email-suggestions option')].map((option) => [
+    option.getAttribute('value') ?? '',
+    option.textContent ?? '',
+  ]);
+}
+
+/** Choosing a suggestion fills the field with its email, as the browser does. */
+function choose(field: HTMLElement, email: string) {
+  fireEvent.change(field, { target: { value: email } });
 }
 
 /** The one request sent with `method`, failing if there was not exactly one. */
@@ -404,5 +425,82 @@ describe('the members page follows the one button scheme', () => {
       expect(button).toHaveClass(controls.button!);
     }
     expect(screen.getByRole('button', { name: en.members.add })).toHaveClass(controls.default!);
+  });
+});
+
+/** "Email fields suggest recorded employees" in specs/team-membership, on the members page. */
+describe('the new-member field suggests recorded employees', () => {
+  const JAN: EmployeeSuggestion = {
+    id: 'emp-jan',
+    email: 'jan.kowalski@example.com',
+    display_name: 'Jan Kowalski',
+  };
+  const JAN_MEMBER: Member = {
+    ...member('jan.kowalski@example.com'),
+    display_name: 'Jan Kowalski',
+  };
+
+  it('A member is added by choosing a suggestion', async () => {
+    serve(jsonResponse(detail(LEADER)), { POST: jsonResponse(detail(LEADER, JAN_MEMBER), 201) }, [
+      JAN,
+    ]);
+    await renderPage();
+    await screen.findByRole('heading', { name: 'Members of Platform' });
+    const field = screen.getByLabelText(en.members.emailLabel);
+
+    await userEvent.type(field, 'kowal');
+    await waitFor(() =>
+      expect(suggested()).toEqual([['jan.kowalski@example.com', 'Jan Kowalski']]),
+    );
+    choose(field, 'jan.kowalski@example.com');
+    expect(field).toHaveValue('jan.kowalski@example.com');
+    await userEvent.click(screen.getByRole('button', { name: en.members.add }));
+
+    expect(await screen.findByText('jan.kowalski@example.com')).toBeInTheDocument();
+    expect(rowOf('jan.kowalski@example.com')).toHaveTextContent(/^Jan Kowalski/);
+    expect(onlyRequest('POST')).toEqual({
+      url: `/api/teams/${TEAM_ID}/members`,
+      body: { email: 'jan.kowalski@example.com' },
+    });
+  });
+
+  it('An address with no suggestion is still accepted', async () => {
+    const NEW = member('new.person@example.com');
+    serve(jsonResponse(detail(LEADER)), { POST: jsonResponse(detail(LEADER, NEW), 201) }, []);
+    await renderPage();
+    await screen.findByRole('heading', { name: 'Members of Platform' });
+    const field = screen.getByLabelText(en.members.emailLabel);
+
+    await userEvent.type(field, 'new.person@example.com');
+    await waitFor(() =>
+      expect(
+        (fetchMock.mock.calls as [string][]).some(([url]) => url.startsWith('/api/employees')),
+      ).toBe(true),
+    );
+    expect(suggested()).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: en.members.add }));
+
+    expect(await screen.findByText('new.person@example.com')).toBeInTheDocument();
+    expect(onlyRequest('POST').body).toEqual({ email: 'new.person@example.com' });
+  });
+
+  it('Current members are not suggested', async () => {
+    const bartek: EmployeeSuggestion = {
+      id: BARTEK.employee_id,
+      email: BARTEK.email,
+      display_name: BARTEK.display_name,
+    };
+    const bartosz: EmployeeSuggestion = {
+      id: 'emp-bartosz',
+      email: 'bartosz@example.com',
+      display_name: 'Bartosz',
+    };
+    serve(jsonResponse(detail(LEADER, BARTEK)), {}, [bartek, bartosz]);
+    await renderPage();
+    await screen.findByRole('heading', { name: 'Members of Platform' });
+
+    await userEvent.type(screen.getByLabelText(en.members.emailLabel), 'bart');
+
+    await waitFor(() => expect(suggested()).toEqual([['bartosz@example.com', 'Bartosz']]));
   });
 });

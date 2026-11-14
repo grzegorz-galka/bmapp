@@ -823,6 +823,8 @@ export const pl: Translations = {
     'employee_email.blank': 'Podaj adres e-mail.',
     'employee_email.too_long': 'Adres e-mail może mieć najwyżej 254 znaki.',
     'employee_email.invalid': 'Podaj prawidłowy adres e-mail, np. imie@example.com.',
+    'employee_search.too_short': 'Wpisz co najmniej 2 znaki, aby wyszukać.',
+    'employee_search.too_long': 'Wyszukiwana fraza może mieć najwyżej 254 znaki.',
     'team.not_found': 'Taki zespół nie istnieje.',
     'team_member.duplicate': 'Ten pracownik jest już członkiem zespołu.',
     'team_member.not_found': 'Ten pracownik nie jest członkiem zespołu.',

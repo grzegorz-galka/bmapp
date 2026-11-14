@@ -196,3 +196,32 @@ test('a leader appoints a deputy who configures the board, then revokes them', a
   await expect(page.getByRole('listitem').filter({ hasText: 'Lead time' })).toBeVisible();
   await expect(page.getByRole('button', { name: en.metrics.create })).toBeHidden();
 });
+
+test('a member is added by choosing a recorded employee the field suggests', async ({
+  page,
+  request,
+}) => {
+  const suffix = uniqueSuffix();
+  const leader = `e2e.leader.${suffix}@example.com`;
+  // Recorded by leading another team, so BMAPP knows them before they are added here.
+  const known = `e2e.known.${suffix}@example.com`;
+  const admin = await apiAs(request, ADMIN_EMAIL);
+  await admin.registerTeam(`E2E Elsewhere ${suffix}`, known);
+  const team = await admin.registerTeam(`E2E Suggest ${suffix}`, leader);
+
+  await signInAs(page, leader);
+  await page.goto(`/teams/${team.id}/members`);
+  const field = page.getByLabel(en.members.emailLabel);
+  await field.fill(`known.${suffix}`);
+
+  // The field offers them by email, labelled by display name.
+  const option = page.locator(`#${await field.getAttribute('list')} option`);
+  await expect(option).toHaveCount(1);
+  await expect(option).toHaveAttribute('value', known);
+  await expect(option).toHaveText(displayName(known));
+
+  // Choosing a suggestion fills the field with its email, as the browser does.
+  await field.fill((await option.getAttribute('value')) ?? '');
+  await page.getByRole('button', { name: en.members.add, exact: true }).click();
+  await expect(memberRow(page, en, known)).toBeVisible();
+});

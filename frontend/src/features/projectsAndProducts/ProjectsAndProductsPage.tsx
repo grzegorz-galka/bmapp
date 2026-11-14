@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
+import { EmailInput } from '../../components/EmailInput';
 import type { Product } from '../../api/products';
 import type { Project } from '../../api/projects';
 import { BackLink } from '../../components/BackLink';
@@ -508,9 +509,7 @@ function ProjectDialog({
             hint={t('projectsAndProducts.list.personHint')}
             error={error('manager_email')}
           >
-            <input
-              type="email"
-              autoComplete="off"
+            <EmailInput
               className={teamStyles.input}
               value={managerEmail}
               onChange={(event) => setManagerEmail(event.target.value)}
@@ -614,9 +613,7 @@ function ProductDialog({
             hint={t('projectsAndProducts.list.personHint')}
             error={error('owner_email')}
           >
-            <input
-              type="email"
-              autoComplete="off"
+            <EmailInput
               className={teamStyles.input}
               value={ownerEmail}
               onChange={(event) => setOwnerEmail(event.target.value)}

@@ -1,8 +1,13 @@
-"""The email rule every employee email is held to, wherever it is submitted."""
+"""The email rule every employee email is held to, and the employee search.
 
+The rule applies wherever an email is submitted; the search is what the email
+fields ask while one is typed.
+"""
+
+import uuid
 from typing import Annotated
 
-from pydantic import AfterValidator
+from pydantic import AfterValidator, BaseModel, ConfigDict
 from pydantic_core import PydanticCustomError
 
 from app.models import EMAIL_MAX_LENGTH
@@ -41,3 +46,40 @@ def _is_well_formed(email: str) -> bool:
 
 #: An email as every request model accepts it: trimmed, lower-cased, checked.
 EmployeeEmail = Annotated[str, AfterValidator(normalise_email)]
+
+
+#: The fewest characters a search takes: one would match nearly everyone.
+SEARCH_MIN_LENGTH = 2
+
+
+def checked_search(value: str) -> str:
+    """Trim a search query and reject it if it is too short or too long."""
+    query = value.strip()
+    if len(query) < SEARCH_MIN_LENGTH:
+        raise PydanticCustomError(
+            "employee_search.too_short",
+            "A search needs at least {min_length} characters.",
+            {"min_length": SEARCH_MIN_LENGTH},
+        )
+    if len(query) > EMAIL_MAX_LENGTH:
+        raise PydanticCustomError(
+            "employee_search.too_long",
+            "A search takes at most {max_length} characters.",
+            {"max_length": EMAIL_MAX_LENGTH},
+        )
+    return query
+
+
+#: A search query as the endpoint accepts it: trimmed, 2 to 254 characters.
+EmployeeSearch = Annotated[str, AfterValidator(checked_search)]
+
+
+class EmployeeSuggestion(BaseModel):
+    """A recorded employee offered while an email is typed."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    email: str
+    #: How the interface names the person; see `app.services.names`.
+    display_name: str
