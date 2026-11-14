@@ -26,14 +26,17 @@ test('a leader follows a project on the board until it is made inactive', async 
   const today = organizationToday();
 
   const admin = await apiAs(request, ADMIN_EMAIL);
-  const team = await admin.registerTeam(`E2E Projects ${suffix}`, leader);
+  const teamName = `E2E Projects ${suffix}`;
+  const team = await admin.registerTeam(teamName, leader);
   await admin.addMember(team.id, member);
   await admin.openMeeting(team.id, addDays(today, 3));
 
   // The leader adds the project, managed by someone from outside the team.
   await signInAs(page, leader);
-  await page.goto(`/teams/${team.id}`);
-  await page.getByRole('link', { name: en.projectsAndProducts.list.heading }).click();
+  await page.goto('/teams');
+  await page
+    .getByRole('link', { name: en.teams.projectsLinkLabel.replace('{{name}}', teamName) })
+    .click();
   await expect(page).toHaveURL(new RegExp(`/teams/${team.id}/projects-and-products$`));
   await page.getByRole('button', { name: en.projectsAndProducts.list.addProject }).click();
   const add = page.getByRole('dialog', { name: en.projectsAndProducts.list.addProject });

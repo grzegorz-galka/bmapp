@@ -7,7 +7,7 @@ import type { BoardMetric, MeetingBoard, MetricDefinition } from '../../api/metr
 import { describeFailure, isNotFound } from '../../i18n/apiErrors';
 import { useFormat } from '../../i18n/format';
 import { BackLink } from '../../components/BackLink';
-import { CalendarIcon, FolderIcon, SettingsIcon } from '../../components/icons';
+import { CalendarIcon, SettingsIcon } from '../../components/icons';
 import { useHere } from '../../components/origin';
 import { useAuth } from '../auth/AuthProvider';
 import { useIsAdmin } from '../auth/useCurrentUser';
@@ -218,10 +218,6 @@ export function BoardPage() {
           <Link className={controls.link} to={`${teamPath}/metrics`} state={here}>
             <SettingsIcon />
             {t('board.settingsLink')}
-          </Link>
-          <Link className={controls.link} to={`${teamPath}/projects-and-products`} state={here}>
-            <FolderIcon />
-            {t('projectsAndProducts.list.heading')}
           </Link>
         </nav>
       </header>

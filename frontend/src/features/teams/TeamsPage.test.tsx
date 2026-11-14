@@ -85,6 +85,23 @@ describe('TeamsPage in English', () => {
     );
   });
 
+  // Scenario: The team list links to a team's projects and products (projects-and-products).
+  it('links each team to its projects and products, after Board, Meetings and Members', async () => {
+    fetchMock.mockResolvedValue(jsonResponse([team('Platform')]));
+
+    await renderWithLanguage(<TeamsPage />, 'en', { auth: { isAdmin: true } });
+
+    const item = await screen.findByRole('listitem');
+    expect(
+      within(item)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Board', 'Meetings', 'Members', 'Projects and products']);
+    expect(
+      within(item).getByRole('link', { name: 'Projects and products of Platform' }),
+    ).toHaveAttribute('href', '/teams/id-Platform/projects-and-products');
+  });
+
   it("shows each team's schedule, or that it has none, and a link to its meetings", async () => {
     const scheduled = {
       ...team('Alpha'),

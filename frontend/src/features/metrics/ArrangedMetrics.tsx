@@ -173,16 +173,34 @@ export function ArrangedMetrics({
                   />
                 )
               }
-              rowProps={
+              handleProps={
                 mayConfigure
                   ? {
                       draggable: true,
+                      onDragStart: (event) => {
+                        // The whole box follows the pointer, not just the dots.
+                        const row = event.currentTarget.closest('li');
+                        if (row && event.dataTransfer?.setDragImage) {
+                          const box = row.getBoundingClientRect();
+                          event.dataTransfer.setDragImage(
+                            row,
+                            event.clientX - box.left,
+                            event.clientY - box.top,
+                          );
+                        }
+                        startDrag(event, { kind: 'metric', id });
+                      },
+                      onDragEnd: endDrag,
+                    }
+                  : undefined
+              }
+              rowProps={
+                mayConfigure
+                  ? {
                       className: [
-                        styles.draggable,
                         dragged?.id === id ? styles.dragging : '',
                         before ? styles.dropBefore : '',
                       ].join(' '),
-                      onDragStart: (event) => startDrag(event, { kind: 'metric', id }),
                       onDragOver: (event) => {
                         if (dragged?.kind !== 'metric') return;
                         event.preventDefault();
@@ -194,7 +212,6 @@ export function ArrangedMetrics({
                         });
                       },
                       onDrop: handleDrop,
-                      onDragEnd: endDrag,
                     }
                   : undefined
               }

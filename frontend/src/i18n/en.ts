@@ -265,6 +265,8 @@ export const en = {
     boardLinkLabel: 'Board of {{name}}',
     meetingsLink: 'Meetings',
     meetingsLinkLabel: 'Meetings of {{name}}',
+    projectsLink: 'Projects and products',
+    projectsLinkLabel: 'Projects and products of {{name}}',
   },
   members: {
     heading: 'Members of {{name}}',
@@ -630,6 +632,7 @@ export const en = {
     moveUp: 'Move up',
     moveUpLabel: 'Move up: {{name}}',
     moveDown: 'Move down',
+    dragHandle: 'Drag to move',
     moveDownLabel: 'Move down: {{name}}',
     moveToGroupLabel: 'Move to group: {{name}}',
     moveToGroupPrompt: 'Move to…',

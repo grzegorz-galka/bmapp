@@ -383,32 +383,35 @@ function SourceRow({
         />
       )}
       <span className={teamStyles.actions}>
-        {index > 0 ? (
-          <button
-            type="button"
-            className={controls.iconOnly}
-            aria-label={t('metrics.sourceUpLabel', { position })}
-            title={t('metrics.moveUp')}
-            onClick={() => onMove(index - 1)}
-          >
-            <ArrowUpIcon />
-          </button>
-        ) : (
-          <span className={styles.moveSlot} />
-        )}
-        {index < count - 1 ? (
-          <button
-            type="button"
-            className={controls.iconOnly}
-            aria-label={t('metrics.sourceDownLabel', { position })}
-            title={t('metrics.moveDown')}
-            onClick={() => onMove(index + 1)}
-          >
-            <ArrowDownIcon />
-          </button>
-        ) : (
-          <span className={styles.moveSlot} />
-        )}
+        {/* A lone source has nowhere to move, so it keeps no room for the arrows. */}
+        {count > 1 &&
+          (index > 0 ? (
+            <button
+              type="button"
+              className={controls.iconOnly}
+              aria-label={t('metrics.sourceUpLabel', { position })}
+              title={t('metrics.moveUp')}
+              onClick={() => onMove(index - 1)}
+            >
+              <ArrowUpIcon />
+            </button>
+          ) : (
+            <span className={styles.moveSlot} />
+          ))}
+        {count > 1 &&
+          (index < count - 1 ? (
+            <button
+              type="button"
+              className={controls.iconOnly}
+              aria-label={t('metrics.sourceDownLabel', { position })}
+              title={t('metrics.moveDown')}
+              onClick={() => onMove(index + 1)}
+            >
+              <ArrowDownIcon />
+            </button>
+          ) : (
+            <span className={styles.moveSlot} />
+          ))}
         <button
           type="button"
           className={controls.button}

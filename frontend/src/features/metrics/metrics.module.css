@@ -103,6 +103,32 @@
   cursor: grab;
 }
 
+/* A metric's box leaves room at its top for the handle it is dragged by. */
+.withHandle {
+  position: relative;
+  padding-top: var(--sp-5);
+}
+
+/* Centred at the top of the box; the pointer's hand says it can be grabbed. */
+.dragHandle {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  display: inline-flex;
+  padding: 0 var(--sp-2);
+  color: var(--ink-3);
+  transform: translateX(-50%);
+  cursor: grab;
+}
+
+.dragHandle:hover {
+  color: var(--ink);
+}
+
+.dragHandle:active {
+  cursor: grabbing;
+}
+
 .dragging {
   opacity: 0.5;
 }
@@ -130,6 +156,11 @@
   padding: var(--sp-3);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
+}
+
+/* A shared form field grows along a row; in this column it would grow tall. */
+.derivation > * {
+  flex: none;
 }
 
 .sources {

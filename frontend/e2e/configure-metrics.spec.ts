@@ -217,7 +217,12 @@ test('a leader arranges the board into groups by dragging and from the keyboard'
 
   // Dragged out of the ungrouped metrics into Quality.
   const quality = page.getByRole('region', { name: 'Quality', exact: true });
-  await page.getByRole('listitem').filter({ hasText: 'Revenue' }).dragTo(quality);
+  // A metric is dragged by its handle, centred at the top of its box.
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: 'Revenue' })
+    .getByTitle(en.metrics.dragHandle)
+    .dragTo(quality);
   await expect(quality.getByRole('listitem').filter({ hasText: 'Revenue' })).toBeVisible();
 
   // The same arrangement without dragging.

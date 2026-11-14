@@ -312,7 +312,8 @@ named, ordered and unique on the board regardless of case, possibly empty. A
 placement sits in at most one group (`board_metrics.group_id`) with a position
 inside it; there is no group label any more. Whoever configures the board adds,
 renames, reorders and deletes groups and arranges the metrics on the settings
-page by drag and drop or the keyboard move controls, and the page saves the
+page by drag and drop (a metric by the dotted handle at the top of its box,
+a group by its header) or the keyboard move controls, and the page saves the
 whole arrangement at once (`PUT /teams/:teamId/metric-layout`), refused as
 stale if the board changed meanwhile. The board shows the groups in that order,
 the ungrouped metrics last.
@@ -373,8 +374,9 @@ share one lifecycle. Deleting a meeting leaves its items recording no meeting.
 `projects-and-products` is implemented: a team follows projects and products
 (`projects`, `products`; API `/teams/:teamId/projects` and `/products`),
 managed by its leader, deputies and administrators on the list page at
-`/teams/:teamId/projects-and-products`, linked from the board's team
-navigation, with a page each at `/teams/:teamId/projects/:projectId` and
+`/teams/:teamId/projects-and-products`, linked from each team on the team
+list (not from the board: they belong to the team), with a page each at
+`/teams/:teamId/projects/:projectId` and
 `/teams/:teamId/products/:productId` that shows the metrics by their bare names
 with latest value and trend. A project's or product's metric is a board's own
 metric with `metrics.project_id` or `product_id` (a composite foreign key keeps
