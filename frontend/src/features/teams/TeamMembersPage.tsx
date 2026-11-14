@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { EmailInput } from '../../components/EmailInput';
 import { Link, useParams } from 'react-router';
 import type { Member } from '../../api/teams';
 import { describeFailure, isNotFound } from '../../i18n/apiErrors';
@@ -105,13 +106,12 @@ export function TeamMembersPage() {
             <label className={styles.label} htmlFor="member-email">
               {t('members.emailLabel')}
             </label>
-            <input
+            <EmailInput
               id="member-email"
               name="email"
-              type="email"
-              autoComplete="off"
               className={styles.input}
               value={email}
+              exclude={team.data.members.map((member) => member.email)}
               onChange={(event) => setEmail(event.target.value)}
               aria-invalid={emailError !== undefined}
               aria-describedby={emailError ? 'member-email-error' : undefined}

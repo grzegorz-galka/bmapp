@@ -879,6 +879,8 @@ export const en = {
     'employee_email.blank': 'Enter an email address.',
     'employee_email.too_long': 'An email address can be at most 254 characters.',
     'employee_email.invalid': 'Enter a valid email address, such as name@example.com.',
+    'employee_search.too_short': 'Type at least 2 characters to search.',
+    'employee_search.too_long': 'A search can be at most 254 characters.',
     'team.not_found': 'This team does not exist.',
     'team_member.duplicate': 'This employee is already a member of the team.',
     'team_member.not_found': 'This employee is not a member of the team.',

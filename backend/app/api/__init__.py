@@ -2,6 +2,7 @@
 
 from app.api.auth import router as auth_router
 from app.api.dashboard import router as dashboard_router
+from app.api.employees import router as employees_router
 from app.api.global_metrics import router as global_metrics_router
 from app.api.health import router as health_router
 from app.api.meetings import router as meetings_router
@@ -18,6 +19,7 @@ from app.api.teams import router as teams_router
 __all__ = [
     "auth_router",
     "dashboard_router",
+    "employees_router",
     "global_metrics_router",
     "health_router",
     "meetings_router",

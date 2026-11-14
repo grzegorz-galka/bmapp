@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useHere } from '../../components/origin';
+import { EmailInput } from '../../components/EmailInput';
 import { ApiError } from '../../api/teams';
 import { translateErrorCode } from '../../i18n/apiErrors';
 import { useFormat } from '../../i18n/format';
@@ -183,11 +184,9 @@ function RegisterTeamSection({ onClose }: { onClose: () => void }) {
           <label className={styles.label} htmlFor="team-leader-email">
             {t('teams.leaderEmailLabel')}
           </label>
-          <input
+          <EmailInput
             id="team-leader-email"
             name="leader_email"
-            type="email"
-            autoComplete="off"
             className={styles.input}
             value={leaderEmail}
             onChange={(event) => setLeaderEmail(event.target.value)}

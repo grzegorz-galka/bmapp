@@ -253,7 +253,12 @@ name** - the stored name and surname, else one derived from the email by
 `app/services/names.py`, never stored - and every response that names a person
 carries `display_name` beside the email. The email is shown only where the
 address is the point: the members page, the account menu, add-by-email fields
-and the readiness panel's copied addresses. `meetings` is implemented: a board has an optional weekly
+and the readiness panel's copied addresses. Those fields - a new team's leader,
+a new member, a project's manager, a product's owner - are
+`components/EmailInput.tsx`: from the second character it suggests recorded
+employees from `GET /employees?q=` (email, name or surname, at most ten) in a
+native `<datalist>`, so any address can still be typed and submitted; people
+BMAPP has never recorded cannot be suggested. `meetings` is implemented: a board has an optional weekly
 schedule set by its leader, and any member opens, moves, hosts and deletes the
 team's meetings on the meetings page at `/teams/:teamId/meetings`, one per date
 at most, with the next date proposed from the schedule. Dates and times are
