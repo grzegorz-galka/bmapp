@@ -102,9 +102,12 @@ function parse(value: string): { rgb: Rgb; alpha: number } {
       alpha: 1,
     };
   }
-  const oklch = /^oklch\(([\d.]+)\s+([\d.]+)\s+([\d.]+)\)$/.exec(value);
+  const oklch = /^oklch\(([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\)$/.exec(value);
   if (oklch) {
-    return { rgb: oklchToRgb(Number(oklch[1]), Number(oklch[2]), Number(oklch[3])), alpha: 1 };
+    return {
+      rgb: oklchToRgb(Number(oklch[1]), Number(oklch[2]), Number(oklch[3])),
+      alpha: oklch[4] === undefined ? 1 : Number(oklch[4]),
+    };
   }
   const rgba = /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/.exec(value);
   if (rgba) {
@@ -197,13 +200,19 @@ describe.each(['dark', 'light'] as const)('the %s theme', (theme) => {
     }
   });
 
-  it.each([...STATUSES, '--status-none'])('keeps text on the %s status fill readable', (status) => {
-    const ratio = contrast(
-      parse(token(tokens, '--on-status')).rgb,
-      parse(token(tokens, status)).rgb,
-    );
+  // Scenario: The badge is legible in both themes (metric-values). A tile is
+  // drawn on --panel; its badge is the status colour's tint over that, with
+  // text and a border in the status colour.
+  it.each([...STATUSES, '--status-none'])('keeps the %s badge legible on its tint', (status) => {
+    const panel = token(tokens, '--panel');
+    const tint = composite(token(tokens, `${status}-tint`), panel);
+    const tintColour = `#${tint.map((channel) => Math.round(channel).toString(16).padStart(2, '0')).join('')}`;
 
-    expect(ratio).toBeGreaterThanOrEqual(4.5);
+    const text = contrast(composite(token(tokens, status), tintColour), tint);
+    const border = contrast(composite(token(tokens, status), panel), parse(panel).rgb);
+
+    expect(text, 'text on the tint').toBeGreaterThanOrEqual(4.5);
+    expect(border, 'border on the tile').toBeGreaterThanOrEqual(3);
   });
 
   it('keeps text on the solid accent readable', () => {

@@ -1282,6 +1282,7 @@ describe('a board’s groups on the settings page', () => {
       en.metrics.groupEmpty,
     );
     expect(document.querySelector('[draggable="true"]')).toBeNull();
+    expect(screen.queryAllByTitle(en.metrics.dragHandle)).toEqual([]);
     for (const name of [
       en.metrics.addGroup,
       /^Rename group:/,
@@ -1330,10 +1331,12 @@ describe('arranging a board’s metrics', () => {
       'listitem',
     );
     const quality = screen.getByRole('region', { name: 'Quality' });
-    fireEvent.dragStart(morale);
+    // A metric is dragged by its handle.
+    const handle = within(morale).getByTitle(en.metrics.dragHandle);
+    fireEvent.dragStart(handle);
     fireEvent.dragOver(quality);
     fireEvent.drop(quality);
-    fireEvent.dragEnd(morale);
+    fireEvent.dragEnd(handle);
 
     await waitFor(() => expect(metricNamesIn('Quality')).toEqual(['Bugs', 'Defects', 'Morale']));
     expect(layoutWrites()).toEqual([MORALE_IN_QUALITY]);
@@ -1345,6 +1348,29 @@ describe('arranging a board’s metrics', () => {
     expect(metricNamesIn(en.metrics.ungrouped)).toEqual([]);
   });
 
+  it('A metric is dragged by its handle only', async () => {
+    await renderSettings();
+
+    for (const row of screen
+      .getAllByRole('listitem')
+      .filter((item) => item.closest('section') !== null)) {
+      const handle = within(row).getByTitle(en.metrics.dragHandle);
+      expect(handle).toHaveAttribute('draggable', 'true');
+      expect(handle.firstElementChild).toHaveAttribute('aria-hidden', 'true');
+      expect(row).not.toHaveAttribute('draggable');
+    }
+
+    // Starting a drag on the box itself picks nothing up: nothing is saved.
+    const morale = within(screen.getByRole('region', { name: en.metrics.ungrouped })).getByRole(
+      'listitem',
+    );
+    const quality = screen.getByRole('region', { name: 'Quality' });
+    fireEvent.dragStart(morale);
+    fireEvent.dragOver(quality);
+    fireEvent.drop(quality);
+    expect(layoutWrites()).toEqual([]);
+  });
+
   it('drops a dragged metric before the one it lands on', async () => {
     await renderSettings();
 
@@ -1354,7 +1380,7 @@ describe('arranging a board’s metrics', () => {
     const bugs = within(screen.getByRole('region', { name: 'Quality' })).getAllByRole(
       'listitem',
     )[0]!;
-    fireEvent.dragStart(morale);
+    fireEvent.dragStart(within(morale).getByTitle(en.metrics.dragHandle));
     fireEvent.dragOver(bugs);
     fireEvent.drop(bugs);
 
@@ -1565,6 +1591,23 @@ describe('a metric’s derivation on the settings page', () => {
     if (!row) throw new Error(`No row for ${name}`);
     return row;
   }
+
+  it('offers a lone source no move controls, and two sources theirs', async () => {
+    metrics = [OTIF, BPW, CKBIR];
+    serveDerivation(() => undefined);
+    const user = userEvent.setup();
+    await renderSettings();
+
+    await user.click(screen.getByRole('button', { name: 'Edit: OTIF E' }));
+    const form = within(rowOf('OTIF E'));
+    await user.selectOptions(form.getByLabelText(en.metrics.derivationKindLabel), 'mean');
+    await user.click(form.getByRole('button', { name: en.metrics.addSource }));
+    expect(form.queryByRole('button', { name: /^Move source \d+ (up|down)$/ })).toBeNull();
+
+    await user.click(form.getByRole('button', { name: en.metrics.addSource }));
+    expect(form.getByRole('button', { name: 'Move source 1 down' })).toBeInTheDocument();
+    expect(form.getByRole('button', { name: 'Move source 2 up' })).toBeInTheDocument();
+  });
 
   it('a derivation is set on the settings page', async () => {
     // Scenario: A derivation is set on the settings page.
@@ -2112,5 +2155,67 @@ describe('a metric’s derivation on the settings page', () => {
     ).not.toBeInTheDocument();
 
     expect(within(rowOf('Old')).getByRole('button', { name: 'Bring back: Old' })).toBeEnabled();
+  });
+});
+
+/**
+ * "A metric's controls on the settings page are in a fixed order" in
+ * specs/metrics: the row's buttons and the move-to select, in document order.
+ */
+describe("a metric's controls are in a fixed order", () => {
+  function controlsOf(name: string): string[] {
+    const row = screen
+      .getAllByRole('listitem')
+      .find((item) => item.querySelector('[class]')?.textContent?.startsWith(name));
+    if (!row) throw new Error(`no row for ${name}`);
+    return [...row.querySelectorAll('button, select')].map((control) =>
+      control.tagName === 'SELECT'
+        ? 'move to'
+        : control.textContent || (control.getAttribute('title') ?? ''),
+    );
+  }
+
+  beforeEach(() => {
+    metrics = [
+      metric({ id: 'm-revenue', name: 'Revenue', group: null, position: 0 }),
+      metric({ id: 'm-bugs', name: 'Open bugs', group: null, position: 1 }),
+      { ...UPTIME, group: null, position: 2 },
+    ];
+  });
+
+  it("A board's own metric offers its controls in order", async () => {
+    await renderSettings();
+
+    expect(controlsOf('Open bugs')).toEqual([
+      en.metrics.edit,
+      en.metrics.changeThreshold,
+      en.metrics.history,
+      en.metrics.retire,
+      en.metrics.delete,
+      en.metrics.moveUp,
+      en.metrics.moveDown,
+      'move to',
+    ]);
+  });
+
+  it('An included global metric offers its controls in order', async () => {
+    await renderSettings();
+
+    expect(controlsOf('Uptime')).toEqual([
+      en.metrics.editPlacement,
+      en.metrics.history,
+      en.metrics.retire,
+      en.metrics.remove,
+      en.metrics.moveUp,
+      'move to',
+    ]);
+  });
+
+  it('A viewer who may not configure sees the history only', async () => {
+    await renderSettings('en', { email: MEMBER });
+
+    for (const name of ['Revenue', 'Open bugs', 'Uptime']) {
+      expect(controlsOf(name)).toEqual([en.metrics.history]);
+    }
   });
 });

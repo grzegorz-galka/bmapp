@@ -468,7 +468,7 @@ The system SHALL present, at its own address, the registered teams, those the vi
 
 ### Requirement: A team's pages lead back to where they were opened from
 
-The board, the meetings page, the members page and the metric settings page SHALL each carry a back link that returns to the screen the page was opened from and names it in the active language. The board SHALL keep that origin while its own view changes. With no recorded origin, the back link SHALL lead where it does by default: the team list, or the board from the metric settings page.
+The board, the meetings page, the members page, the metric settings page and the projects and products page SHALL each carry a back link that returns to the screen the page was opened from and names it in the active language. The board SHALL keep that origin while its own view changes. With no recorded origin, the back link SHALL lead where it does by default: the team list, or the board from the metric settings page.
 
 #### Scenario: The board leads back to the screen it was opened from
 
@@ -487,8 +487,13 @@ The board, the meetings page, the members page and the metric settings page SHAL
 
 #### Scenario: A page with no recorded origin falls back to its default
 
-- **WHEN** a person opens a team's board, meetings page or members page from a bookmark, and a team's metric settings page from a bookmark
-- **THEN** the first three read "Back to the teams" and lead to the team list, and the metric settings page reads "Back to the board" and leads to that team's board
+- **WHEN** a person opens a team's board, meetings page, members page or projects and products page from a bookmark, and a team's metric settings page from a bookmark
+- **THEN** the first four read "Back to the teams" and lead to the team list, and the metric settings page reads "Back to the board" and leads to that team's board
+
+#### Scenario: The projects and products page leads back to the team list
+
+- **WHEN** a person opens a team's projects and products page from the team list and follows its back link
+- **THEN** the link reads "Back to the teams" and returns them to the team list
 
 #### Scenario: The back link reads in Polish
 

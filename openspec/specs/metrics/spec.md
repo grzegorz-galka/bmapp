@@ -4,7 +4,6 @@ Defines what a team measures on its board: its metrics, the thresholds that say 
 
 ## Requirements
 
-
 ### Requirement: Define a metric on a board
 
 The system SHALL allow a metric to be added to a board with a name, a unit, 0–6 decimals to show, a direction (`higher_is_better`, `lower_is_better` or `within_band`), an optional group of that board and an optional owner. The metric SHALL be placed last in its group, or last among the ungrouped metrics when no group is named. The name SHALL be trimmed, at most 200 characters and unique on the board regardless of case, among the board's own metrics that belong to no project or product and the global metrics it includes. A project's or product's metric is named under the `projects-and-products` capability instead. The unit SHALL be at most 20 characters and MAY be empty. An owner SHALL be a team member when named.
@@ -83,7 +82,6 @@ The system SHALL return a board's metrics — its own and the global metrics it 
 - **WHEN** a board's group holds an included global metric first and an own metric second, and the board is requested
 - **THEN** the global metric is returned first, marked global, with its placement on this board and the catalogue's threshold in force today, and the own metric second, not marked global
 
-
 ### Requirement: Change a metric
 
 The system SHALL allow a board's own metric's name, unit, decimals, group and owner to be changed, subject to the rules for defining one. Moving a metric to another group, or out of every group, SHALL place it last there; its order otherwise changes only through the board's layout. For a global metric the board includes, only what the `global-metrics` capability allows SHALL change. A metric's direction SHALL NOT change after the metric is added: a request to change it SHALL be rejected with `metric_direction.immutable`, and the metric SHALL be unchanged.
@@ -156,7 +154,6 @@ The system SHALL allow a threshold version to be added to a board's own metric w
 - **WHEN** a version is added effective from a date before meetings that already have values
 - **THEN** it is accepted, and those meetings' values are judged against it from then on
 
-
 ### Requirement: The threshold in force at a meeting
 
 The system SHALL judge a value against the threshold version in force on its meeting's date. That is the version with the latest effective date on or before the meeting's date. When several versions share that date, the most recently recorded one SHALL be used. Before the first effective date, no threshold SHALL be in force.
@@ -189,7 +186,6 @@ The system SHALL return every threshold version of a metric, ordered by effectiv
 
 - **WHEN** a metric has a version recorded before target values existed and a later one with the target value 100 and tolerances 5 and 10
 - **THEN** the later one is returned first with its target value, tolerances and boundaries, and the earlier one with no target value and its own boundaries
-
 
 ### Requirement: The status of a value
 
@@ -249,7 +245,6 @@ The system SHALL compute a value's status when it is read. The status is `no_dat
 
 - **WHEN** a value was amber, and a version is then added effective from before its meeting under which it is green
 - **THEN** the value's status is green
-
 
 ### Requirement: Copy a metric from another board
 
@@ -407,12 +402,17 @@ The system SHALL allow a board's layout to be replaced as one: the board's group
 
 ### Requirement: The metric settings page arranges groups and metrics by dragging
 
-The metric settings page SHALL show the board's groups in order, each with its metrics, and the ungrouped metrics last under a heading of their own. To a viewer permitted to configure the board it SHALL offer adding, renaming and deleting a group, and SHALL let a metric be dragged within its group, into another group or among the ungrouped, and a group to a new place, saving the resulting layout.
+The metric settings page SHALL show the board's groups in order, each with its metrics, and the ungrouped metrics last under a heading of their own. To a viewer permitted to configure the board it SHALL offer adding, renaming and deleting a group, and SHALL let a metric be dragged within its group, into another group or among the ungrouped, and a group to a new place, saving the resulting layout. A metric SHALL be dragged by a handle centred at the top of its box, drawn as two rows of dots, over which the pointer becomes a grab hand; the rest of the box SHALL NOT start a drag.
 
 #### Scenario: A metric is dragged into a group
 
-- **WHEN** a leader drags the ungrouped metric "Morale" onto the group "Quality" on the metric settings page
+- **WHEN** a leader drags the ungrouped metric "Morale" by its handle onto the group "Quality" on the metric settings page
 - **THEN** "Morale" is shown in "Quality", and on reopening the page and on the board it is in "Quality"
+
+#### Scenario: A metric is dragged by its handle only
+
+- **WHEN** a leader opens the metric settings page
+- **THEN** each metric's box shows a drag handle centred at its top, the handle is draggable and the box itself is not
 
 #### Scenario: An empty group is shown
 
@@ -422,7 +422,7 @@ The metric settings page SHALL show the board's groups in order, each with its m
 #### Scenario: A viewer who may not configure the board cannot arrange it
 
 - **WHEN** a member who may not configure the board opens the metric settings page
-- **THEN** the groups and their metrics are shown in order, nothing can be dragged, and no control to add, rename, delete or move a group or a metric is offered
+- **THEN** the groups and their metrics are shown in order, nothing can be dragged, no drag handle is shown, and no control to add, rename, delete or move a group or a metric is offered
 
 #### Scenario: A refused layout is reported and the page reloads
 
@@ -461,6 +461,25 @@ The metric settings page SHALL offer, for every move it offers by dragging, a wa
 
 - **WHEN** the first metric of a group and the last group of the board are shown
 - **THEN** no "move up" is offered for that metric and no "move down" for that group
+
+### Requirement: A metric's controls on the settings page are in a fixed order
+
+The metric settings page SHALL offer a metric's controls, to a viewer permitted to configure the board, in this order: Edit (Edit placement for a global metric), Change threshold (not for a global metric), Threshold history, Retire or Bring back, Delete or Remove, then the move controls. A viewer who may not configure the board SHALL be offered Threshold history only.
+
+#### Scenario: A board's own metric offers its controls in order
+
+- **WHEN** a leader opens the metric settings page of a board with its own active metric "Open bugs"
+- **THEN** the controls of "Open bugs" are, in order, Edit, Change threshold, Threshold history, Retire, Delete, and its move controls
+
+#### Scenario: An included global metric offers its controls in order
+
+- **WHEN** a leader opens the metric settings page of a board that includes the global metric "Availability"
+- **THEN** the controls of "Availability" are, in order, Edit placement, Threshold history, Retire, Remove, and its move controls
+
+#### Scenario: A viewer who may not configure sees the history only
+
+- **WHEN** a member who may not configure the board opens the metric settings page
+- **THEN** each metric offers Threshold history and no other control
 
 ### Requirement: A threshold version's target value
 

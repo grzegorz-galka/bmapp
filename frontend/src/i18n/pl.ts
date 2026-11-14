@@ -243,6 +243,8 @@ export const pl: Translations = {
     boardLinkLabel: 'Tablica zespołu {{name}}',
     meetingsLink: 'Spotkania',
     meetingsLinkLabel: 'Spotkania zespołu {{name}}',
+    projectsLink: 'Projekty i produkty',
+    projectsLinkLabel: 'Projekty i produkty zespołu {{name}}',
   },
   members: {
     heading: 'Członkowie zespołu {{name}}',
@@ -584,6 +586,7 @@ export const pl: Translations = {
     moveUp: 'W górę',
     moveUpLabel: 'W górę: {{name}}',
     moveDown: 'W dół',
+    dragHandle: 'Przeciągnij, aby przenieść',
     moveDownLabel: 'W dół: {{name}}',
     moveToGroupLabel: 'Przenieś do grupy: {{name}}',
     moveToGroupPrompt: 'Przenieś do…',

@@ -448,6 +448,16 @@ describe('the board page', () => {
     );
   });
 
+  // Scenario: The board does not link to projects and products (projects-and-products).
+  it('does not link to the projects and products', async () => {
+    await renderBoard();
+
+    expect(
+      screen.queryByRole('link', { name: en.projectsAndProducts.list.heading }),
+    ).not.toBeInTheDocument();
+    expect(document.querySelector('a[href$="/projects-and-products"]')).not.toBeInTheDocument();
+  });
+
   it('shows a meeting that no longer exists as an error, not a blank board', async () => {
     delete fixtures.boards['m-2026-10-14'];
     await renderBoard();

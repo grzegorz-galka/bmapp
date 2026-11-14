@@ -20,6 +20,7 @@ import {
   ArchiveIcon,
   EditIcon,
   GaugeIcon,
+  GripIcon,
   HistoryIcon,
   RestoreIcon,
   TrashIcon,
@@ -37,8 +38,9 @@ type ThresholdSubject = Pick<Metric, 'id' | 'name' | 'unit' | 'decimals' | 'dire
 
 /**
  * One metric on the settings page, with what may be done to it. `arrange`
- * holds the controls that move it in the board's layout, and `rowProps` what
- * makes it draggable; both come from the layout around it.
+ * holds the controls that move it in the board's layout, `rowProps` what
+ * makes it a place to drop, and `handleProps` what makes its handle the one
+ * place a drag starts; all come from the layout around it.
  */
 export function MetricRow({
   teamId,
@@ -47,6 +49,7 @@ export function MetricRow({
   mayConfigure,
   arrange,
   rowProps,
+  handleProps,
 }: {
   teamId: string;
   metric: Metric;
@@ -54,6 +57,7 @@ export function MetricRow({
   mayConfigure: boolean;
   arrange?: ReactNode;
   rowProps?: HTMLAttributes<HTMLLIElement>;
+  handleProps?: HTMLAttributes<HTMLSpanElement>;
 }) {
   const { t } = useTranslation();
   const format = useFormat();
@@ -122,7 +126,10 @@ export function MetricRow({
     panel === 'edit' ? undefined : describeFailure(t, changeMetric.error ?? deleteMetric.error);
 
   return (
-    <li {...rowProps} className={`${teamStyles.item} ${rowProps?.className ?? ''}`}>
+    <li
+      {...rowProps}
+      className={`${teamStyles.item} ${handleProps ? styles.withHandle : ''} ${rowProps?.className ?? ''}`}
+    >
       <div className={styles.rowHead}>
         <span className={teamStyles.itemMain}>
           <span className={teamStyles.itemName}>
@@ -189,18 +196,8 @@ export function MetricRow({
         )}
       </div>
       <div className={styles.rowActions}>
-        {/* Viewing and changing, always in this order from the left. */}
+        {/* Changing, then viewing, always in this order from the left. */}
         <span className={styles.actionsStart}>
-          <button
-            type="button"
-            className={controls.button}
-            aria-expanded={panel === 'history'}
-            aria-label={t('metrics.historyLabel', { name })}
-            onClick={() => open('history')}
-          >
-            <HistoryIcon />
-            {t('metrics.history')}
-          </button>
           {mayConfigure && (
             <button
               type="button"
@@ -223,11 +220,20 @@ export function MetricRow({
               {t('metrics.changeThreshold')}
             </button>
           )}
+          <button
+            type="button"
+            className={controls.button}
+            aria-expanded={panel === 'history'}
+            aria-label={t('metrics.historyLabel', { name })}
+            onClick={() => open('history')}
+          >
+            <HistoryIcon />
+            {t('metrics.history')}
+          </button>
         </span>
-        {/* Arranging and ending, always in this order against the right edge. */}
+        {/* Ending, then arranging, always in this order against the right edge. */}
         {mayConfigure && (
           <span className={styles.actionsEnd}>
-            {arrange}
             {/* The board's switch cannot undo the catalogue's retirement, nor
                 that of an inactive project or product: reactivating it does. */}
             {metric.retired_in_catalogue || retiredWith ? (
@@ -258,6 +264,7 @@ export function MetricRow({
               {global ? <UnlinkIcon /> : <TrashIcon />}
               {global ? t('metrics.remove') : t('metrics.delete')}
             </button>
+            {arrange}
           </span>
         )}
       </div>
@@ -294,6 +301,13 @@ export function MetricRow({
         <BoardThresholdDialog teamId={teamId} metric={metric} onClose={() => setPanel('none')} />
       )}
       {panel === 'history' && <BoardThresholdHistory teamId={teamId} metric={metric} />}
+      {/* Drawn centred at the top; last in the markup, so the name is read first.
+          The keyboard path is the move controls, so the handle is for the pointer only. */}
+      {handleProps && (
+        <span {...handleProps} className={styles.dragHandle} title={t('metrics.dragHandle')}>
+          <GripIcon />
+        </span>
+      )}
     </li>
   );
 }

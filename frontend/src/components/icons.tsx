@@ -244,6 +244,17 @@ export function PlusIcon(props: IconProps) {
   );
 }
 
+/** A drag handle: two rows of three dots, lying flat. */
+export function GripIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      {[6, 12, 18].flatMap((x) =>
+        [9, 15].map((y) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1" fill="currentColor" />),
+      )}
+    </Glyph>
+  );
+}
+
 /** Copy from elsewhere: two sheets. */
 export function CopyIcon(props: IconProps) {
   return (

@@ -4,7 +4,6 @@ Records the value of each of a board's metrics at each meeting, decides which me
 
 ## Requirements
 
-
 ### Requirement: Record a metric value at a meeting
 
 The system SHALL allow a value to be recorded for an active metric at a meeting of the same team. For a global metric, the same team is a team whose board includes it, and active means retired neither on that board nor in the catalogue. A value is an optional number, an optional comment, and an optional colour set by hand (green, amber or red). Recording again SHALL replace the value. The value SHALL carry who last recorded it and when, and SHALL be returned with its status.
@@ -166,7 +165,6 @@ The system SHALL return, with a meeting's board, how many active metrics have a 
 - **WHEN** a board has three shown metrics with a number at a meeting and one hidden metric without one
 - **THEN** the board reports 3 of 4 recorded, with the hidden metric listed as missing
 
-
 ### Requirement: A metric's trend
 
 The system SHALL return, for a metric, every meeting of its team in date order. Each SHALL carry the metric's number there, or none, its status and the threshold in force, together with the metric's correction log.
@@ -293,7 +291,6 @@ The system SHALL present, for a metric, a trend chart over the team's meetings. 
 - **WHEN** the detail of a metric is opened whose target value was 376 until a version with the target value 395 took effect
 - **THEN** the chart draws the target value as a line at 376 that steps to 395 at the meeting from which the new version applies, and the threshold zones step with it
 
-
 ### Requirement: A global metric's values belong to each team
 
 The system SHALL keep the values of a global metric per team: a value belongs to the team whose meeting it was recorded at. A board, its completeness and a metric's trend SHALL show only the values recorded at that team's meetings, judged against the global metric's thresholds and placed as that board places it.
@@ -418,12 +415,12 @@ The system SHALL list a metric's recorded values in the detail as a grid with on
 
 ### Requirement: A tile's status badge
 
-The system SHALL show, in a tile's top-right corner, a badge filled with the tile's status colour, or grey with no number or no threshold. It SHALL name the threshold's target value, or its boundaries when it has none or it is 0, or read "No threshold". A colour set by hand SHALL be marked beside it. The tile SHALL NOT print the threshold definition elsewhere.
+The system SHALL show, in a tile's top-right corner, a badge outlined in the tile's status colour, or in grey with no number or no threshold: a solid border and text in that colour on a faint tint of it, in both themes. It SHALL name the threshold's target value, or its boundaries when it has none or it is 0, or read "No threshold". A colour set by hand SHALL be marked beside it. The tile SHALL NOT print the threshold definition elsewhere.
 
 #### Scenario: The badge names the target value
 
 - **WHEN** a tile is shown for a metric that is green against a threshold with the target value 72.3 and the unit "%"
-- **THEN** its badge is filled green and reads "Target: 72.3 %" in English and "Cel: 72,3 %" in Polish
+- **THEN** its badge is outlined green, with green text on a faint green tint, and reads "Target: 72.3 %" in English and "Cel: 72,3 %" in Polish
 
 #### Scenario: A version without a target value names its boundaries
 
@@ -438,12 +435,17 @@ The system SHALL show, in a tile's top-right corner, a badge filled with the til
 #### Scenario: No number makes the badge grey
 
 - **WHEN** a tile is shown for a metric with a threshold and no number at the meeting
-- **THEN** its badge is grey and still names the target
+- **THEN** its badge is outlined grey and still names the target
 
 #### Scenario: A metric without a threshold
 
 - **WHEN** a tile is shown for a metric with no threshold in force
-- **THEN** its badge is grey and reads "No threshold"
+- **THEN** its badge is outlined grey and reads "No threshold"
+
+#### Scenario: The badge is legible in both themes
+
+- **WHEN** the badge colours of every status are checked in the dark and the light theme
+- **THEN** each badge's text reaches a contrast of 4.5:1 against its tint over the tile, and its border 3:1 against the tile
 
 #### Scenario: The badge names the status in words
 

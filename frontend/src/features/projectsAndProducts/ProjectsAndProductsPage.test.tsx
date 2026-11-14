@@ -95,13 +95,13 @@ function requests(method: string): { url: string; body: unknown }[] {
     .map(([url, init]) => ({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined }));
 }
 
-async function renderPage(email: string, language: Language = 'en') {
+async function renderPage(email: string, language: Language = 'en', state?: unknown) {
   await renderWithLanguage(
     <Routes>
       <Route path="/teams/:teamId/projects-and-products" element={<ProjectsAndProductsPage />} />
     </Routes>,
     language,
-    { route: `/teams/${TEAM_ID}/projects-and-products`, auth: { email } },
+    { route: { pathname: `/teams/${TEAM_ID}/projects-and-products`, state }, auth: { email } },
   );
 }
 
@@ -241,5 +241,30 @@ describe("The team's projects and products page", () => {
     expect(projectRow('PRJ-050', pl.projectsAndProducts.list.projectsLabel)).not.toHaveTextContent(
       pl.projectsAndProducts.common.pastEnd,
     );
+  });
+});
+
+describe('The projects and products page leads back', () => {
+  // Scenario: A page with no recorded origin falls back to its default (dashboard).
+  it('to the team list when opened from a bookmark', async () => {
+    serve({ projects: [], products: [] });
+    await renderPage(MEMBER);
+
+    expect(await screen.findByRole('link', { name: en.back.teams })).toHaveAttribute(
+      'href',
+      '/teams',
+    );
+  });
+
+  // Scenario: The projects and products page leads back to the team list (dashboard).
+  it('to the team list when opened from it', async () => {
+    serve({ projects: [], products: [] });
+    await renderPage(MEMBER, 'en', { from: { screen: 'teams', path: '/teams' } });
+
+    expect(await screen.findByRole('link', { name: en.back.teams })).toHaveAttribute(
+      'href',
+      '/teams',
+    );
+    expect(screen.queryByRole('link', { name: en.back.board })).not.toBeInTheDocument();
   });
 });

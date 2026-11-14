@@ -142,9 +142,10 @@
 }
 
 /*
- * The badge is filled with the status colour, grey with no number or no
- * threshold, and names the target; the status itself is in its accessible
- * name and its tooltip, never in the colour alone.
+ * The badge is outlined in the status colour - border and text, on a faint
+ * tint of it - grey with no number or no threshold, and names the target; the
+ * status itself is in its accessible name and its tooltip, never in the
+ * colour alone.
  */
 .badgeWrap {
   position: relative;
@@ -155,25 +156,32 @@
 }
 
 .badge {
-  padding: 2px var(--sp-2);
+  padding: 1px var(--sp-2);
+  border: 1px solid var(--status-none);
   border-radius: var(--r-pill);
-  background: var(--status-none);
-  color: var(--on-status);
+  background: var(--status-none-tint);
+  color: var(--status-none);
   font: 600 var(--fs-xs) var(--font-mono);
   white-space: nowrap;
   cursor: default;
 }
 
 .badge[data-status='green'] {
-  background: var(--status-green);
+  border-color: var(--status-green);
+  background: var(--status-green-tint);
+  color: var(--status-green);
 }
 
 .badge[data-status='amber'] {
-  background: var(--status-amber);
+  border-color: var(--status-amber);
+  background: var(--status-amber-tint);
+  color: var(--status-amber);
 }
 
 .badge[data-status='red'] {
-  background: var(--status-red);
+  border-color: var(--status-red);
+  background: var(--status-red-tint);
+  color: var(--status-red);
 }
 
 .byHandMark {

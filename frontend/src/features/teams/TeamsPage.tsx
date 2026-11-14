@@ -93,6 +93,13 @@ export function TeamsPage() {
                   >
                     {t('teams.membersLink')}
                   </Link>
+                  <Link
+                    to={`/teams/${encodeURIComponent(team.id)}/projects-and-products`}
+                    state={here}
+                    aria-label={t('teams.projectsLinkLabel', { name: team.name })}
+                  >
+                    {t('teams.projectsLink')}
+                  </Link>
                 </span>
               </li>
             ))}

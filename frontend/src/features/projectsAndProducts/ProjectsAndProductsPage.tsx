@@ -55,9 +55,8 @@ export function ProjectsAndProductsPage() {
   const products = useProducts(teamId);
   const [dialog, setDialog] = useState<Dialog | null>(null);
 
-  const teamPath = `/teams/${encodeURIComponent(teamId)}`;
   const back = (
-    <BackLink className={teamStyles.back} fallback={{ to: teamPath, label: t('back.board') }} />
+    <BackLink className={teamStyles.back} fallback={{ to: '/teams', label: t('back.teams') }} />
   );
 
   if (team.isPending || projects.isPending || products.isPending) {

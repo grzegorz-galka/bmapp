@@ -39,15 +39,19 @@ html[data-theme='dark'] {
   --warn: oklch(0.79 0.14 70);
   --bad: oklch(0.72 0.15 25);
 
-  /* A metric's status: a dot, a line or a badge's fill. Colour is never the
-     only signal - the status is always in words too - but a mark still has to
-     be seen at 3:1, and the ink on a badge read at 4.5:1. */
+  /* A metric's status: a dot, a line, or a badge's border and text. Colour is
+     never the only signal - the status is always in words too - but a mark
+     still has to be seen at 3:1, and a badge's text read at 4.5:1 on its tint. */
   --status-green: oklch(0.75 0.14 150);
   --status-amber: oklch(0.79 0.14 70);
   --status-red: oklch(0.72 0.15 25);
-  /* The tile badge's fill when there is no number or no threshold. */
+  /* The tile badge's colour when there is no number or no threshold. */
   --status-none: #9aa6b3;
-  --on-status: #0a0e13;
+  /* A badge's background: a faint tint of its status colour over the tile. */
+  --status-green-tint: oklch(0.75 0.14 150 / 0.14);
+  --status-amber-tint: oklch(0.79 0.14 70 / 0.14);
+  --status-red-tint: oklch(0.72 0.15 25 / 0.14);
+  --status-none-tint: rgba(154, 166, 179, 0.14);
 
   --tile-configure: oklch(0.62 0.14 255);
   --tile-prepare: oklch(0.65 0.14 170);
@@ -94,7 +98,10 @@ html[data-theme='light'] {
   --status-amber: oklch(0.45 0.12 60);
   --status-red: oklch(0.5 0.18 25);
   --status-none: #59636b;
-  --on-status: #ffffff;
+  --status-green-tint: oklch(0.46 0.13 150 / 0.1);
+  --status-amber-tint: oklch(0.45 0.12 60 / 0.1);
+  --status-red-tint: oklch(0.5 0.18 25 / 0.1);
+  --status-none-tint: rgba(89, 99, 107, 0.1);
 
   --tile-configure: oklch(0.62 0.14 255);
   --tile-prepare: oklch(0.65 0.14 170);
