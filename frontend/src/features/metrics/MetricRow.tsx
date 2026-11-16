@@ -23,6 +23,7 @@ import {
   useThresholds,
 } from './useMetrics';
 import { Modal } from '../../components/Modal';
+import { SourceIcon } from '../../components/SourceIcon';
 import {
   ArchiveIcon,
   EditIcon,
@@ -137,7 +138,7 @@ export function MetricRow({
   return (
     <li
       {...rowProps}
-      className={`${teamStyles.item} ${handleProps ? styles.withHandle : ''} ${rowProps?.className ?? ''}`}
+      className={`${teamStyles.item} ${styles.withSource} ${handleProps ? styles.withHandle : ''} ${rowProps?.className ?? ''}`}
     >
       <div className={styles.rowHead}>
         <span className={teamStyles.itemMain}>
@@ -351,6 +352,7 @@ export function MetricRow({
           <GripIcon />
         </span>
       )}
+      <SourceIcon metric={metric} />
     </li>
   );
 }

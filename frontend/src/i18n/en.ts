@@ -45,6 +45,7 @@ export const en = {
     board: 'Back to the board',
     meetings: 'Back to the meetings',
     projectsAndProducts: 'Back to Projects and products',
+    metricSettings: 'Back to the metric settings',
   },
   dashboard: {
     loading: 'Loading the dashboard…',
@@ -591,11 +592,6 @@ export const en = {
     // A metric linked to a metric type takes its unit, decimals, direction
     // and thresholds from the type until it is detached.
     typeLabel: 'Metric type',
-    noType: 'None: define it here',
-    typeHint:
-      'A metric of a type takes its unit, decimals, direction and thresholds from the type. Its name is its own.',
-    typesLoading: 'Loading the metric types…',
-    typesLoadFailed: 'Could not load the metric types.',
     fromType: 'From the type: {{definition}}',
     linkedTo: 'Metric type: {{name}}',
     linkedNote:
@@ -671,6 +667,12 @@ export const en = {
     derived_weighted_mean_other: 'Weighted mean of {{count}} metrics',
     derived_delta: 'Change since previous meeting of {{source}}',
   },
+  sourceIcon: {
+    project: 'Project {{code}}',
+    product: 'Product {{name}}',
+    derivation: 'Derived',
+    custom: 'Custom',
+  },
   metricTypes: {
     heading: 'Metric types',
     intro:
@@ -682,6 +684,57 @@ export const en = {
     add: 'Add metric type',
     // Colon form, as elsewhere: Polish declines nouns after numerals.
     linkedMetrics: 'Linked metrics: {{count}}',
+  },
+  // The guided "Create new metric" dialog: source, then type, then details.
+  createMetric: {
+    step: 'Step {{step}} of 3: {{name}}',
+    step_source: 'Source',
+    step_type: 'Metric type',
+    step_details: 'Details',
+    sourceLegend: 'Where does its number come from?',
+    source_custom: 'Custom',
+    source_project: 'Project',
+    source_product: 'Product',
+    source_derivation: 'Derivation',
+    sourceHint_custom: 'Typed in at each meeting.',
+    sourceHint_project: 'Belongs to one of the team’s projects.',
+    sourceHint_product: 'Belongs to one of the team’s products.',
+    sourceHint_derivation: 'Worked out from other metrics recorded in the same week.',
+    projectLabel: 'The team’s project',
+    productLabel: 'The team’s product',
+    chooseProject: 'Choose a project',
+    chooseProduct: 'Choose a product',
+    projectRequired: 'Choose a project.',
+    productRequired: 'Choose a product.',
+    noProject: 'The team has no active project.',
+    noProduct: 'The team has no active product.',
+    createProject: 'Create a project',
+    createProduct: 'Create a product',
+    projectsLoading: 'Loading the projects…',
+    productsLoading: 'Loading the products…',
+    projectsLoadFailed: 'Could not load the projects.',
+    productsLoadFailed: 'Could not load the products.',
+    chooseKind: 'Choose a kind',
+    kindRequired: 'Choose how its number is worked out.',
+    sourcesRequired: 'Add at least one source.',
+    typeLegend: 'Metric type',
+    typeHint:
+      'A metric of a type takes the type’s unit, decimals, direction and thresholds, kept in the company-wide catalogue.',
+    noType: 'No type: define it here',
+    noTypes: 'There is no metric type to choose. Continue without one.',
+    typesLoading: 'Loading the metric types…',
+    typesLoadFailed: 'Could not load the metric types.',
+    sourceSummary: 'Source: {{source}}',
+    summary_custom: 'Custom',
+    summary_project: 'Project {{code}}',
+    summary_product: 'Product {{name}}',
+    summary_derivation: 'Derivation: {{kind}}',
+    prefilled:
+      'Filled in from its sources where they all agree. Change them if they are not right.',
+    chooseDirection: 'Choose a direction',
+    directionRequired: 'Choose a direction.',
+    back: 'Back',
+    next: 'Next',
   },
   pulse: {
     view: 'Pulse check',

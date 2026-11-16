@@ -1,0 +1,548 @@
+/**
+ * The guided "Create new metric" dialog on the metric settings page. One test
+ * per scenario of "The create dialog asks for the source first", "... asks
+ * for a type second" and "... asks for details last" in specs/metrics, "The
+ * type step offers only active types" in specs/metric-types, "The pre-selected
+ * type is cleared" in specs/derived-metrics, and "A team with no product" in
+ * specs/projects-and-products (all in the guided-metric-creation change).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router';
+import { MetricSettingsPage } from './MetricSettingsPage';
+import { renderWithLanguage } from '../../test/render';
+import { en } from '../../i18n/en';
+import type { Metric, Threshold } from '../../api/metrics';
+import type { MetricType } from '../../api/metricTypes';
+import type { Project } from '../../api/projects';
+import type { Product } from '../../api/products';
+import type { Team, TeamDetail } from '../../api/teams';
+
+const TEAM_ID = 'team-1';
+const LEADER = 'anna@example.com';
+const create = en.createMetric;
+
+const TEAM: TeamDetail = {
+  id: TEAM_ID,
+  name: 'Platform',
+  board: { id: 'board-1', name: 'Platform', schedule: null },
+  members: [
+    {
+      employee_id: 'emp-anna',
+      email: LEADER,
+      display_name: 'Anna Nowak',
+      is_leader: true,
+      is_deputy: false,
+    },
+  ],
+};
+
+const TEAMS: Team[] = [
+  {
+    id: TEAM_ID,
+    name: 'Platform',
+    board: { id: 'board-1', name: 'Platform', schedule: null },
+    leader: { id: 'emp-anna', email: LEADER, display_name: 'Anna Nowak' },
+    member_count: 1,
+  },
+];
+
+const TYPE_THRESHOLD: Threshold = {
+  id: 'th-type',
+  metric_id: 'type-availability',
+  effective_from: '2026-10-01',
+  target_value: '100',
+  green_pct: '5',
+  amber_pct: '10',
+  green_lo: '95',
+  green_hi: null,
+  amber_lo: '90',
+  amber_hi: null,
+  reason: 'Company SLA',
+  recorded_by_email: LEADER,
+  recorded_by_display_name: 'Anna Nowak',
+  recorded_at: '2026-10-01T08:00:00Z',
+};
+
+function metricType(overrides: Partial<MetricType> = {}): MetricType {
+  return {
+    id: 'type-availability',
+    name: 'Availability',
+    unit: '%',
+    decimals: 2,
+    direction: 'higher_is_better',
+    retired: false,
+    threshold: TYPE_THRESHOLD,
+    linked_metrics: 2,
+    ...overrides,
+  };
+}
+
+/** Availability and Uptime are active; Legacy uptime is retired. */
+const TYPES: MetricType[] = [
+  metricType(),
+  metricType({ id: 'type-legacy', name: 'Legacy uptime', retired: true }),
+  metricType({ id: 'type-uptime', name: 'Uptime', threshold: null, linked_metrics: 0 }),
+];
+
+const AVAILABILITY_LINK = { id: 'type-availability', name: 'Availability' };
+
+function metric(overrides: Partial<Metric> = {}): Metric {
+  return {
+    id: 'metric-revenue',
+    team_id: TEAM_ID,
+    metric_type: null,
+    name: 'Revenue',
+    unit: 'mln zł',
+    decimals: 1,
+    direction: 'higher_is_better',
+    group: null,
+    position: 0,
+    owner: null,
+    retired: false,
+    hidden: false,
+    derivation: null,
+    project: null,
+    product: null,
+    threshold: null,
+    ...overrides,
+  };
+}
+
+function project(code: string, active = true): Project {
+  return {
+    id: `prj-${code}`,
+    team_id: TEAM_ID,
+    code,
+    name: `Project ${code}`,
+    manager: { id: 'emp-anna', email: LEADER, display_name: 'Anna Nowak' },
+    start_date: '2026-09-01',
+    end_date: '2027-03-31',
+    active,
+    past_end: false,
+  };
+}
+
+function jsonResponse(body: unknown, status = 200) {
+  return { ok: status < 400, status, json: async () => body } as Response;
+}
+
+function errorResponse(status: number, field: string | null, code: string) {
+  return jsonResponse({ errors: [{ field, code, message: 'developer text' }] }, status);
+}
+
+const fetchMock = vi.fn();
+let metrics: Metric[];
+let types: MetricType[];
+let projects: Project[];
+let products: Product[];
+let answer: (body: Record<string, unknown>) => Response;
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', fetchMock);
+  fetchMock.mockReset();
+  metrics = [metric()];
+  types = TYPES;
+  projects = [project('PRJ-042'), project('PRJ-050'), project('PRJ-007', false)];
+  products = [];
+  // A created metric is listed by its name, linked to a type when it was given one.
+  answer = (body) => {
+    const typeId = body.metric_type_id as string | undefined;
+    const type = types.find((candidate) => candidate.id === typeId);
+    const created = metric({
+      id: 'metric-new',
+      name: (body.name as string | undefined) ?? type?.name ?? '',
+      metric_type: type ? { id: type.id, name: type.name } : null,
+    });
+    metrics = [...metrics, created];
+    return jsonResponse(created, 201);
+  };
+  fetchMock.mockImplementation((url: string, init: RequestInit = {}) => {
+    if ((init.method ?? 'GET') !== 'GET') {
+      return Promise.resolve(answer(JSON.parse(String(init.body)) as Record<string, unknown>));
+    }
+    if (url.endsWith('/metric-groups')) return Promise.resolve(jsonResponse([]));
+    if (url.endsWith('/metric-types')) return Promise.resolve(jsonResponse(types));
+    if (url.endsWith('/projects')) return Promise.resolve(jsonResponse(projects));
+    if (url.endsWith('/products')) return Promise.resolve(jsonResponse(products));
+    if (url.endsWith('/metrics')) return Promise.resolve(jsonResponse(metrics));
+    if (url.endsWith('/api/teams')) return Promise.resolve(jsonResponse(TEAMS));
+    return Promise.resolve(jsonResponse(TEAM));
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function writes(): [string, RequestInit][] {
+  return (fetchMock.mock.calls as [string, RequestInit | undefined][]).filter(
+    (call): call is [string, RequestInit] => (call[1]?.method ?? 'GET') !== 'GET',
+  );
+}
+
+function lastBody(): unknown {
+  const [, init] = writes().at(-1) ?? [];
+  return JSON.parse(String(init?.body));
+}
+
+type User = ReturnType<typeof userEvent.setup>;
+
+/** The settings page with the dialog opened; `dialog` queries inside it. */
+async function openDialog(user: User) {
+  await renderWithLanguage(
+    <Routes>
+      <Route path="/teams/:teamId/metrics" element={<MetricSettingsPage />} />
+    </Routes>,
+    'en',
+    { route: `/teams/${TEAM_ID}/metrics`, auth: { email: LEADER } },
+  );
+  await user.click(await screen.findByRole('button', { name: en.metrics.create }));
+  return within(screen.getByRole('dialog', { name: en.metrics.create }));
+}
+
+type Dialog = Awaited<ReturnType<typeof openDialog>>;
+
+function stepText(step: number, name: string): string {
+  return create.step.replace('{{step}}', String(step)).replace('{{name}}', name);
+}
+
+async function next(user: User, dialog: Dialog) {
+  await user.click(dialog.getByRole('button', { name: create.next }));
+}
+
+/** From the source step to the type step, waiting for the catalogue. */
+async function toTypeStep(user: User, dialog: Dialog) {
+  await next(user, dialog);
+  expect(dialog.getByText(stepText(2, create.step_type))).toBeInTheDocument();
+  await waitFor(() => expect(dialog.queryByText(create.typesLoading)).not.toBeInTheDocument());
+}
+
+describe('the create dialog asks for the source first', () => {
+  it('the four sources are offered', async () => {
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    expect(dialog.getByText(stepText(1, create.step_source))).toBeInTheDocument();
+    const sources = dialog.getByRole('radiogroup', { name: create.sourceLegend });
+    for (const name of [
+      create.source_custom,
+      create.source_project,
+      create.source_product,
+      create.source_derivation,
+    ]) {
+      expect(within(sources).getByRole('radio', { name })).toBeInTheDocument();
+    }
+    expect(dialog.queryByLabelText(en.metrics.nameLabel)).not.toBeInTheDocument();
+    expect(dialog.queryByLabelText(en.metrics.unitLabel)).not.toBeInTheDocument();
+  });
+
+  it('a project is chosen', async () => {
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    await user.click(dialog.getByRole('radio', { name: create.source_project }));
+    const choice = await dialog.findByLabelText(create.projectLabel);
+
+    const offered = within(choice)
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+    expect(offered).toEqual([
+      create.chooseProject,
+      'PRJ-042 · Project PRJ-042',
+      'PRJ-050 · Project PRJ-050',
+    ]);
+  });
+
+  it('derivation asks for its sources', async () => {
+    metrics = [metric(), metric({ id: 'metric-bugs', name: 'Open bugs', unit: 'pcs' })];
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    await user.click(dialog.getByRole('radio', { name: create.source_derivation }));
+    await next(user, dialog);
+    expect(dialog.getByRole('alert')).toHaveTextContent(create.kindRequired);
+
+    await user.selectOptions(dialog.getByLabelText(en.metrics.derivationKindLabel), 'sum');
+    await next(user, dialog);
+    expect(dialog.getByRole('alert')).toHaveTextContent(create.sourcesRequired);
+
+    await user.click(dialog.getByRole('button', { name: en.metrics.addSource }));
+    await next(user, dialog);
+    expect(dialog.getByRole('alert')).toHaveTextContent(en.metrics.derivationIncomplete);
+    expect(dialog.getByText(stepText(1, create.step_source))).toBeInTheDocument();
+
+    const source = dialog.getByLabelText('Source 1: metric');
+    await within(source).findByRole('option', { name: 'Open bugs' });
+    await user.selectOptions(source, 'metric-bugs');
+    await toTypeStep(user, dialog);
+    expect(dialog.getByText('Source: Derivation: Sum')).toBeInTheDocument();
+  });
+
+  it("a project's source needs a project", async () => {
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    await user.click(dialog.getByRole('radio', { name: create.source_project }));
+    await dialog.findByLabelText(create.projectLabel);
+    await next(user, dialog);
+
+    expect(dialog.getByText(stepText(1, create.step_source))).toBeInTheDocument();
+    expect(dialog.getByRole('alert')).toHaveTextContent(create.projectRequired);
+    expect(dialog.getByLabelText(create.projectLabel)).toHaveAttribute('aria-invalid', 'true');
+  });
+});
+
+describe('the create dialog asks for a type second', () => {
+  it('a type is chosen', async () => {
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    await toTypeStep(user, dialog);
+    await user.click(dialog.getByRole('radio', { name: 'Availability' }));
+    await next(user, dialog);
+
+    expect(dialog.getByText(stepText(3, create.step_details))).toBeInTheDocument();
+    const name = dialog.getByLabelText(en.metrics.nameLabel);
+    expect(name).toHaveValue('Availability');
+    await user.type(name, ' (prod)');
+    expect(name).toHaveValue('Availability (prod)');
+    for (const label of [
+      en.metrics.unitLabel,
+      en.metrics.decimalsLabel,
+      en.metrics.directionLabel,
+    ]) {
+      expect(dialog.queryByLabelText(label)).not.toBeInTheDocument();
+    }
+    const summary = dialog.getByText(/^From the type:/).textContent?.replace(/\u00a0/g, ' ');
+    expect(summary).toBe(
+      `From the type: ${en.direction.higher_is_better} · % · Decimals: 2 · Target value 100.00 % · green −5% · amber −10%`,
+    );
+  });
+
+  it('the type step is skipped', async () => {
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    await toTypeStep(user, dialog);
+    expect(dialog.getByRole('radio', { name: create.noType })).toBeChecked();
+    await next(user, dialog);
+
+    for (const label of [
+      en.metrics.nameLabel,
+      en.metrics.unitLabel,
+      en.metrics.decimalsLabel,
+      en.metrics.directionLabel,
+    ]) {
+      expect(dialog.getByLabelText(label)).toBeInTheDocument();
+    }
+  });
+
+  it('going back keeps what was chosen', async () => {
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    await toTypeStep(user, dialog);
+    await user.click(dialog.getByRole('radio', { name: 'Availability' }));
+    await user.click(dialog.getByRole('button', { name: create.back }));
+    expect(dialog.getByText(stepText(1, create.step_source))).toBeInTheDocument();
+    await toTypeStep(user, dialog);
+
+    expect(dialog.getByRole('radio', { name: 'Availability' })).toBeChecked();
+  });
+});
+
+describe('the create dialog asks for details last', () => {
+  it('a custom metric is created', async () => {
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    await toTypeStep(user, dialog);
+    await next(user, dialog);
+    await user.type(dialog.getByLabelText(en.metrics.nameLabel), 'Lead time');
+    await user.type(dialog.getByLabelText(en.metrics.unitLabel), 'days');
+    await user.clear(dialog.getByLabelText(en.metrics.decimalsLabel));
+    await user.type(dialog.getByLabelText(en.metrics.decimalsLabel), '1');
+    await user.selectOptions(dialog.getByLabelText(en.metrics.directionLabel), 'lower_is_better');
+    await user.click(dialog.getByRole('button', { name: en.metrics.add }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(writes()[0]?.[0]).toBe(`/api/teams/${TEAM_ID}/metrics`);
+    expect(lastBody()).toEqual({
+      name: 'Lead time',
+      unit: 'days',
+      decimals: 1,
+      direction: 'lower_is_better',
+      group_id: null,
+      owner_employee_id: null,
+      hidden: false,
+    });
+    const row = (await screen.findByText('Lead time')).closest('li')!;
+    expect(row).not.toHaveTextContent(/Metric type:/);
+  });
+
+  it('a rejected name keeps the dialog on its step', async () => {
+    answer = () => errorResponse(409, 'name', 'metric_name.duplicate');
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    await user.click(dialog.getByRole('radio', { name: create.source_project }));
+    await user.selectOptions(await dialog.findByLabelText(create.projectLabel), 'prj-PRJ-042');
+    await toTypeStep(user, dialog);
+    await next(user, dialog);
+    await user.type(dialog.getByLabelText(en.metrics.nameLabel), 'revenue');
+    await user.click(dialog.getByRole('button', { name: en.metrics.add }));
+
+    // Shown on the board unless hidden, belonging to the project.
+    expect(lastBody()).toMatchObject({ name: 'revenue', project_id: 'prj-PRJ-042', hidden: false });
+    expect(await dialog.findByRole('alert')).toHaveTextContent(en.errors['metric_name.duplicate']);
+    expect(dialog.getByText(stepText(3, create.step_details))).toBeInTheDocument();
+    const name = dialog.getByLabelText(en.metrics.nameLabel);
+    expect(name).toHaveValue('revenue');
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+
+    await user.click(dialog.getByRole('button', { name: create.back }));
+    expect(dialog.getByRole('radio', { name: create.noType })).toBeChecked();
+    await user.click(dialog.getByRole('button', { name: create.back }));
+    expect(dialog.getByRole('radio', { name: create.source_project })).toBeChecked();
+    expect(dialog.getByLabelText(create.projectLabel)).toHaveValue('prj-PRJ-042');
+  });
+
+  it('cancelling adds nothing', async () => {
+    const user = userEvent.setup();
+    for (const steps of [0, 1, 2]) {
+      const dialog = steps === 0 ? await openDialog(user) : within(await openAgain(user));
+      if (steps >= 1) await toTypeStep(user, dialog);
+      if (steps >= 2) {
+        await next(user, dialog);
+        await user.type(dialog.getByLabelText(en.metrics.nameLabel), 'Open bugs');
+      }
+      await user.click(dialog.getByRole('button', { name: en.metrics.cancel }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    }
+
+    expect(writes()).toEqual([]);
+    expect(screen.queryByText('Open bugs')).not.toBeInTheDocument();
+  });
+});
+
+/** Opens the dialog again on the page already rendered. */
+async function openAgain(user: User): Promise<HTMLElement> {
+  await user.click(screen.getByRole('button', { name: en.metrics.create }));
+  return screen.getByRole('dialog', { name: en.metrics.create });
+}
+
+describe('the type step offers only active types', () => {
+  it('retired types are not offered', async () => {
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    await toTypeStep(user, dialog);
+
+    for (const name of [create.noType, 'Availability', 'Uptime']) {
+      expect(dialog.getByRole('radio', { name })).toBeInTheDocument();
+    }
+    expect(dialog.getByRole('radio', { name: 'Availability' })).toHaveAccessibleDescription(
+      `% · ${en.direction.higher_is_better}`,
+    );
+    expect(dialog.queryByRole('radio', { name: 'Legacy uptime' })).not.toBeInTheDocument();
+    expect(dialog.getAllByRole('radio')).toHaveLength(3);
+  });
+
+  it('no type to offer', async () => {
+    types = [metricType({ retired: true })];
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    await toTypeStep(user, dialog);
+    expect(dialog.getByText(create.noTypes)).toBeInTheDocument();
+    expect(dialog.queryAllByRole('radio')).toEqual([]);
+    await next(user, dialog);
+
+    expect(dialog.getByLabelText(en.metrics.unitLabel)).toBeInTheDocument();
+  });
+
+  it('a metric is created from a type in the dialog', async () => {
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    await toTypeStep(user, dialog);
+    await user.click(dialog.getByRole('radio', { name: 'Availability' }));
+    await next(user, dialog);
+    await user.click(dialog.getByRole('button', { name: en.metrics.add }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(lastBody()).toEqual({
+      metric_type_id: 'type-availability',
+      name: 'Availability',
+      group_id: null,
+      owner_employee_id: null,
+      hidden: false,
+    });
+    expect(await screen.findByText(/Metric type: Availability/)).toBeInTheDocument();
+  });
+});
+
+describe('a derived metric is pre-filled from its sources', () => {
+  it('the pre-selected type is cleared', async () => {
+    metrics = [
+      metric({
+        id: 'metric-prod',
+        name: 'Prod',
+        unit: '%',
+        decimals: 2,
+        metric_type: AVAILABILITY_LINK,
+      }),
+      metric({
+        id: 'metric-test',
+        name: 'Test',
+        unit: '%',
+        decimals: 2,
+        metric_type: AVAILABILITY_LINK,
+      }),
+    ];
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    await user.click(dialog.getByRole('radio', { name: create.source_derivation }));
+    await user.selectOptions(dialog.getByLabelText(en.metrics.derivationKindLabel), 'mean');
+    for (const [position, id] of [
+      [1, 'metric-prod'],
+      [2, 'metric-test'],
+    ] as const) {
+      await user.click(dialog.getByRole('button', { name: en.metrics.addSource }));
+      const source = dialog.getByLabelText(`Source ${position}: metric`);
+      await within(source).findByRole('option', { name: 'Prod' });
+      await user.selectOptions(source, id);
+    }
+    await toTypeStep(user, dialog);
+
+    // Both sources follow Availability, so the mean does too unless told otherwise.
+    expect(dialog.getByRole('radio', { name: 'Availability' })).toBeChecked();
+    await user.click(dialog.getByRole('radio', { name: create.noType }));
+    await next(user, dialog);
+
+    expect(dialog.getByText(create.prefilled)).toBeInTheDocument();
+    expect(dialog.getByLabelText(en.metrics.unitLabel)).toHaveValue('%');
+    expect(dialog.getByLabelText(en.metrics.decimalsLabel)).toHaveValue(2);
+    expect(dialog.getByLabelText(en.metrics.directionLabel)).toHaveValue('higher_is_better');
+  });
+});
+
+describe('a project or product from the dialog', () => {
+  it('a team with no product', async () => {
+    products = [];
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    await user.click(dialog.getByRole('radio', { name: create.source_product }));
+
+    expect(await dialog.findByText(create.noProduct)).toBeInTheDocument();
+    expect(dialog.getByRole('link', { name: create.createProduct })).toHaveAttribute(
+      'href',
+      `/teams/${TEAM_ID}/projects-and-products`,
+    );
+    expect(dialog.queryByLabelText(create.productLabel)).not.toBeInTheDocument();
+  });
+});

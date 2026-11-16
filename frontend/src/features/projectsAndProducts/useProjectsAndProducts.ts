@@ -31,17 +31,19 @@ export function productsQueryKey(teamId: string) {
   return ['teams', teamId, 'products'] as const;
 }
 
-export function useProjects(teamId: string) {
+export function useProjects(teamId: string, enabled = true) {
   return useQuery<Project[]>({
     queryKey: projectsQueryKey(teamId),
     queryFn: () => listProjects(teamId),
+    enabled,
   });
 }
 
-export function useProducts(teamId: string) {
+export function useProducts(teamId: string, enabled = true) {
   return useQuery<Product[]>({
     queryKey: productsQueryKey(teamId),
     queryFn: () => listProducts(teamId),
+    enabled,
   });
 }
 

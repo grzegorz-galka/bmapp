@@ -1,0 +1,12 @@
+/*
+ * Pinned to the bottom-right corner of its container, which is positioned and
+ * keeps var(--sp-6) of padding at its bottom so no text runs under the icon.
+ */
+.icon {
+  position: absolute;
+  right: var(--sp-2);
+  bottom: var(--sp-1);
+  display: inline-flex;
+  color: var(--ink-muted);
+  line-height: 0;
+}

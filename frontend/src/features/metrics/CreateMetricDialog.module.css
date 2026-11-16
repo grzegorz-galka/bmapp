@@ -1,0 +1,43 @@
+/*
+ * The guided create dialog: which step it is on, and the choices of a step
+ * (the source, the metric type) as a column of radio buttons with a hint each.
+ */
+
+.step {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+}
+
+/* A line of its own inside the wrapping form. */
+.line {
+  flex-basis: 100%;
+}
+
+.choices {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+
+.choice input {
+  margin-top: 0.2em;
+  accent-color: var(--accent-solid);
+}
+
+.choiceHint {
+  display: block;
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+}

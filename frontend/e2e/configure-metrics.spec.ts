@@ -13,6 +13,9 @@ import { addDays, apiAs, uniqueSuffix } from './api';
 async function addMetric(page: Page, name: string, unit: string, direction: string) {
   await page.getByRole('button', { name: en.metrics.create }).click();
   const dialog = page.getByRole('dialog', { name: en.metrics.create });
+  // Custom and no type are chosen to begin with: past the first two steps.
+  await dialog.getByRole('button', { name: en.createMetric.next, exact: true }).click();
+  await dialog.getByRole('button', { name: en.createMetric.next, exact: true }).click();
   await dialog.getByLabel(en.metrics.nameLabel).fill(name);
   await dialog.getByLabel(en.metrics.unitLabel).fill(unit);
   await dialog.getByLabel(en.metrics.decimalsLabel).fill('1');
@@ -315,4 +318,101 @@ test("another team's derived sum takes a project's metric as a source", async ({
   // The derivation was saved, not only shown.
   await page.reload();
   await expect(row).toContainText('Sum of 1 metric');
+});
+
+test("a project's metric is created from the settings page", async ({ page, request }) => {
+  const suffix = uniqueSuffix();
+  const leader = `e2e.lead.${suffix}@example.com`;
+  const code = `PRS-${suffix}`;
+  const label = `${code} · Budget consumed`;
+  const admin = await apiAs(request, ADMIN_EMAIL);
+  const team = await admin.registerTeam(`E2E Guided ${suffix}`, leader);
+  const project = await admin.addProject(team.id, {
+    code,
+    name: 'Billing rewrite',
+    manager_email: leader,
+    start_date: '2026-01-01',
+    end_date: '2027-12-31',
+  });
+  await admin.openMeeting(team.id, addDays(organizationToday(), 3));
+
+  // Source first: the team's project; then no type; then the details.
+  await signInAs(page, leader);
+  await page.goto(`/teams/${team.id}/metrics`);
+  await page.getByRole('button', { name: en.metrics.create }).click();
+  const dialog = page.getByRole('dialog', { name: en.metrics.create });
+  await dialog.getByRole('radio', { name: en.createMetric.source_project, exact: true }).check();
+  await dialog
+    .getByLabel(en.createMetric.projectLabel)
+    .selectOption({ label: `${code} · Billing rewrite` });
+  await dialog.getByRole('button', { name: en.createMetric.next, exact: true }).click();
+  await dialog.getByRole('button', { name: en.createMetric.next, exact: true }).click();
+  await dialog.getByLabel(en.metrics.nameLabel).fill('Budget consumed');
+  await dialog.getByLabel(en.metrics.unitLabel).fill('%');
+  await dialog.getByLabel(en.metrics.directionLabel).selectOption('lower_is_better');
+  // Created from the board, it is shown there unless asked otherwise.
+  await expect(dialog.getByRole('switch')).not.toBeChecked();
+  await dialog.getByRole('button', { name: en.metrics.add, exact: true }).click();
+  await expect(dialog).toBeHidden();
+  const settingsRow = page.getByRole('listitem').filter({ hasText: label });
+  await expect(settingsRow.getByRole('img', { name: `Project ${code}` })).toBeVisible();
+
+  // The board shows its tile, marked with the project.
+  await page.goto(`/teams/${team.id}`);
+  const tile = page
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name: label }) });
+  await expect(tile.getByRole('img', { name: `Project ${code}` })).toBeVisible();
+
+  // The project's page lists it by its bare name, shown on the board.
+  await page.goto(`/teams/${team.id}/projects/${project.id}`);
+  const projectRow = page.getByRole('listitem').filter({ hasText: 'Budget consumed' });
+  await expect(projectRow).toBeVisible();
+  await expect(projectRow.getByText(en.projectsAndProducts.common.notOnBoard)).toBeHidden();
+});
+
+test('a mean of metrics of one type is created linked to that type', async ({ page, request }) => {
+  const suffix = uniqueSuffix();
+  const leader = `e2e.lead.${suffix}@example.com`;
+  const otherLeader = `e2e.other.${suffix}@example.com`;
+  const otherName = `E2E Typed ${suffix}`;
+  const typeName = `Availability ${suffix}`;
+  const admin = await apiAs(request, ADMIN_EMAIL);
+  const team = await admin.registerTeam(`E2E Mean of type ${suffix}`, leader);
+  const other = await admin.registerTeam(otherName, otherLeader);
+  const type = await admin.addMetricType({
+    name: typeName,
+    unit: '%',
+    decimals: 2,
+    direction: 'higher_is_better',
+  });
+  await admin.addMetric(team.id, { metric_type_id: type.id, name: 'Availability (prod)' });
+  await admin.addMetric(other.id, { metric_type_id: type.id, name: 'Availability (CKI-P)' });
+
+  await signInAs(page, leader);
+  await page.goto(`/teams/${team.id}/metrics`);
+  await page.getByRole('button', { name: en.metrics.create }).click();
+  const dialog = page.getByRole('dialog', { name: en.metrics.create });
+  await dialog.getByRole('radio', { name: en.createMetric.source_derivation, exact: true }).check();
+  await dialog
+    .getByLabel(en.metrics.derivationKindLabel)
+    .selectOption({ label: en.metrics.kind_mean });
+  await dialog.getByRole('button', { name: en.metrics.addSource }).click();
+  await dialog.getByLabel('Source 1: metric').selectOption({ label: 'Availability (prod)' });
+  await dialog.getByRole('button', { name: en.metrics.addSource }).click();
+  await dialog.getByLabel('Source 2: team').selectOption({ label: otherName });
+  await dialog.getByLabel('Source 2: metric').selectOption({ label: 'Availability (CKI-P)' });
+  await dialog.getByRole('button', { name: en.createMetric.next, exact: true }).click();
+
+  // Both sources follow the type, so the mean takes it.
+  await expect(dialog.getByRole('radio', { name: typeName, exact: true })).toBeChecked();
+  await dialog.getByRole('button', { name: en.createMetric.next, exact: true }).click();
+  await dialog.getByLabel(en.metrics.nameLabel).fill('Availability (mean)');
+  await dialog.getByRole('button', { name: en.metrics.add, exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  const row = page.getByRole('listitem').filter({ hasText: 'Availability (mean)' });
+  await expect(row).toContainText(en.metrics.linkedTo.replace('{{name}}', typeName));
+  await expect(row).toContainText('Mean of 2 metrics');
+  await expect(row.getByRole('img', { name: 'Derived' })).toBeVisible();
 });

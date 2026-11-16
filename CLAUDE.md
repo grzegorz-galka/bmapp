@@ -322,6 +322,19 @@ decimals and thresholds are refused with `metric.type_linked`;
 versions onto it. Migration `0015` turned each global metric into a type and
 each board that included it into the owner of a linked metric of its own.
 
+`guided-metric-creation` is implemented: "Create new metric" is
+`features/metrics/CreateMetricDialog.tsx`, three steps held in one reducer -
+the **source** (Custom, Project, Product or Derivation; a project or product
+is one of the team's active ones, with a link to create one that leads back),
+the **type** (an active metric type, or none), then the details. A derived
+metric's type, unit, decimals and direction are pre-filled from its sources by
+`prefillFromSources()` (a mean of one type takes it; a sum or delta never takes
+a type or a threshold). A project's or product's page opens the same dialog at
+the type step with its source fixed, the metric hidden on the board; from the
+settings page it arrives shown. The source is never stored: `metricSource()`
+beside `metricLabel()` reads it, and `components/SourceIcon.tsx` draws it in
+the bottom-right corner of every tile and settings row, named in words.
+
 Metric groups are implemented: a board has groups of its own (`metric_groups`),
 named, ordered and unique on the board regardless of case, possibly empty. A
 placement sits in at most one group (`board_metrics.group_id`) with a position
@@ -523,7 +536,8 @@ backend and meaningful coverage of every user-facing flow on the frontend.
 - **GUI tests** (Playwright) for the main flows: the dashboard and its actions
   (prepare data, fill the pulse check, reach an assigned item's list), view
   board, record a meeting's metric values, add/close problem, add/complete task,
-  configure metrics (create one linked to a type, detach it), define metric types,
+  configure metrics (create one linked to a type, detach it, create a project's
+  metric from the board, derive a mean of one type), define metric types,
   answer and review the pulse check, view archive.
 - **BDD tests** (pytest-bdd) only for business rules worth stating in plain
   language, e.g. the status of a metric value against its threshold

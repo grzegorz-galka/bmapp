@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import {
   DIRECTIONS,
   type Direction,
-  type MetricCreate,
   type MetricGroup,
   type OwnMetricCreate,
   type Threshold,
@@ -28,14 +27,8 @@ import {
 const DEFINITION_FIELDS = ['name', 'unit', 'decimals', 'direction'] as const;
 const PLACEMENT_FIELDS = ['group_id', 'owner_employee_id'] as const;
 
-/**
- * What the form edits: a metric's own definition and placement, and the
- * metric type it is created from, if any. While a type is chosen the unit,
- * decimals and direction stay in the draft untouched but are never sent.
- */
-export type MetricDraft = Omit<OwnMetricCreate, 'metric_type_id'> & {
-  metric_type_id?: string | null;
-};
+/** What the form edits: a metric's own definition and placement. */
+export type MetricDraft = OwnMetricCreate;
 
 /** What a linked metric inherits, shown read-only in place of its fields. */
 export type Inherited = Pick<MetricType, 'unit' | 'decimals' | 'direction'> & {
@@ -43,17 +36,9 @@ export type Inherited = Pick<MetricType, 'unit' | 'decimals' | 'direction'> & {
 };
 
 /**
- * The request for a new metric from the form's draft. With a type, only the
- * name and the placement are sent; a name left empty takes the type's.
- */
-export function toMetricCreate(draft: MetricDraft): MetricCreate {
-  const { metric_type_id: typeId, name, unit, decimals, direction, ...rest } = draft;
-  if (!typeId) return { ...rest, name, unit, decimals, direction };
-  return { ...rest, metric_type_id: typeId, ...(name.trim() ? { name } : {}) };
-}
-
-/**
- * The properties of a metric, with the error the API reported against each.
+ * The properties of a metric, with the error the API reported against each:
+ * the form that changes one. A new board's metric is created through
+ * `CreateMetricDialog`, which reuses this module's fields.
  *
  * A metric has two halves: its definition (name, unit, decimals, direction)
  * and its placement on a board (group, owner). A board's metric edits both;
@@ -61,18 +46,14 @@ export function toMetricCreate(draft: MetricDraft): MetricCreate {
  * placement half can be left out. The caller owns the request and decides
  * what to send.
  *
- * The group is chosen only where a metric arrives on the board, by passing
- * `groups`; afterwards it moves between groups on the settings page's layout.
- * Likewise `offerHidden` only where it arrives: afterwards each row has its
- * own switch.
+ * The group and hiding are not here: a metric moves between groups on the
+ * settings page's layout, and each row has its own hiding switch.
  *
  * `derivation` adds the derivation editor. A source still without its
  * metric stops the submit before anything is sent.
  *
- * `types` offers the active metric types to create the metric from (undefined
- * while they load). `inherited` replaces the unit, decimals and direction
- * fields with what a linked metric takes from its type; a chosen type sets it
- * by itself.
+ * `inherited` replaces the unit, decimals and direction fields with what a
+ * linked metric takes from its type.
  */
 export function MetricForm({
   idPrefix,
@@ -86,10 +67,7 @@ export function MetricForm({
   pending,
   directionFixed = false,
   placement = true,
-  groups,
-  offerHidden = false,
   derivation,
-  typeChoice,
   inherited,
 }: {
   idPrefix: string;
@@ -103,28 +81,19 @@ export function MetricForm({
   pending: boolean;
   directionFixed?: boolean;
   placement?: boolean;
-  groups?: MetricGroup[];
-  /** Offer to hide the metric on the board as it arrives there. */
-  offerHidden?: boolean;
   derivation?: {
     teamId: string;
     metricId?: string;
     value: DerivationDraft;
     onChange: (draft: DerivationDraft) => void;
   };
-  /** Offer a metric type to create the metric from; `types` is undefined while loading. */
-  typeChoice?: { types: MetricType[] | undefined; failed: boolean };
   inherited?: Inherited;
 }) {
   const { t } = useTranslation();
   const format = useFormat();
   const [stopped, setStopped] = useState(false);
-  const offerTypes = typeChoice !== undefined;
-  const types = typeChoice?.types;
-  const chosenType = types?.find((type) => type.id === draft.metric_type_id);
-  const fromType = chosenType ?? inherited;
+  const fromType = inherited;
   const shown = [
-    ...(offerTypes ? ['metric_type_id'] : []),
     ...(fromType ? ['name'] : DEFINITION_FIELDS),
     ...(placement ? PLACEMENT_FIELDS : []),
     ...(derivation ? derivationFields(derivation.value) : []),
@@ -198,20 +167,6 @@ export function MetricForm({
 
   return (
     <form className={teamStyles.form} onSubmit={handleSubmit} noValidate>
-      {typeChoice && (
-        <TypeSelect
-          id={id('type')}
-          types={types}
-          failed={typeChoice.failed}
-          value={draft.metric_type_id ?? null}
-          onChange={(typeId) => {
-            const type = types?.find((candidate) => candidate.id === typeId);
-            // Choosing a type names the metric after it; the name stays editable.
-            onChange({ ...draft, metric_type_id: typeId, ...(type ? { name: type.name } : {}) });
-          }}
-          error={fieldError('metric_type_id')}
-        />
-      )}
       {fromType && (
         <>
           {text('name')}
@@ -257,31 +212,13 @@ export function MetricForm({
         </>
       )}
       {placement && (
-        <>
-          {groups && (
-            <GroupSelect
-              id={id('group')}
-              value={draft.group_id}
-              onChange={(group) => onChange({ ...draft, group_id: group })}
-              groups={groups}
-              error={fieldError('group_id')}
-            />
-          )}
-          <OwnerSelect
-            id={id('owner')}
-            value={draft.owner_employee_id}
-            onChange={(owner) => onChange({ ...draft, owner_employee_id: owner })}
-            members={members}
-            error={ownerError}
-          />
-          {offerHidden && (
-            <HiddenSwitch
-              id={id('hidden')}
-              checked={draft.hidden ?? false}
-              onChange={(hidden) => onChange({ ...draft, hidden })}
-            />
-          )}
-        </>
+        <OwnerSelect
+          id={id('owner')}
+          value={draft.owner_employee_id}
+          onChange={(owner) => onChange({ ...draft, owner_employee_id: owner })}
+          members={members}
+          error={ownerError}
+        />
       )}
       {derivation && (
         <DerivationEditor
@@ -445,65 +382,8 @@ export function GroupSelect({
   );
 }
 
-/**
- * The metric type a new metric is created from, or none. Only active types
- * are given; a retired one is never offered.
- */
-function TypeSelect({
-  id,
-  types,
-  failed,
-  value,
-  onChange,
-  error,
-}: {
-  id: string;
-  types: MetricType[] | undefined;
-  failed: boolean;
-  value: string | null;
-  onChange: (typeId: string | null) => void;
-  error: string | undefined;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className={teamStyles.field}>
-      <label className={teamStyles.label} htmlFor={id}>
-        {t('metrics.typeLabel')}
-      </label>
-      <select
-        id={id}
-        className={meetingStyles.select}
-        value={value ?? ''}
-        disabled={types === undefined}
-        aria-describedby={`${id}-hint`}
-        aria-invalid={error !== undefined}
-        onChange={(event) => onChange(event.target.value || null)}
-      >
-        <option value="">{t('metrics.noType')}</option>
-        {types?.map((type) => (
-          <option key={type.id} value={type.id}>
-            {type.name}
-          </option>
-        ))}
-      </select>
-      <p id={`${id}-hint`} className={styles.hint}>
-        {failed
-          ? t('metrics.typesLoadFailed')
-          : types === undefined
-            ? t('metrics.typesLoading')
-            : t('metrics.typeHint')}
-      </p>
-      {error && (
-        <p role="alert" className={teamStyles.error}>
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
 /** A linked metric's unit, decimals, direction and threshold, which only its type changes. */
-function InheritedDefinition({ id, inherited }: { id: string; inherited: Inherited }) {
+export function InheritedDefinition({ id, inherited }: { id: string; inherited: Inherited }) {
   const { t } = useTranslation();
   const format = useFormat();
   const definition = [

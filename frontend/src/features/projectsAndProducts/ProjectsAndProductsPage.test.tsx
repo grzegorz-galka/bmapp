@@ -8,6 +8,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
 import { ProjectsAndProductsPage } from './ProjectsAndProductsPage';
+import { MetricSettingsPage } from '../metrics/MetricSettingsPage';
 import { renderWithLanguage } from '../../test/render';
 import { en } from '../../i18n/en';
 import { pl } from '../../i18n/pl';
@@ -269,6 +270,62 @@ describe('The projects and products page leads back', () => {
       '/teams',
     );
     expect(screen.queryByRole('link', { name: en.back.board })).not.toBeInTheDocument();
+  });
+
+  // Scenario: Creating a project leads back (guided-metric-creation).
+  it('creating a project leads back', async () => {
+    const user = userEvent.setup();
+    const state = { projects: [project()], products: [] as Product[] };
+    const added = project({ id: 'project-60', code: 'PRJ-060', name: 'Data platform' });
+    serve(state, {
+      POST: () => {
+        state.projects = [...state.projects, added];
+        return jsonResponse(added, 201);
+      },
+    });
+    // The settings page's own reads: no metrics, groups or metric types yet.
+    const pages = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      (init?.method ?? 'GET') === 'GET' &&
+      ['/metrics', '/metric-groups', '/metric-types'].some((end) => url.endsWith(end))
+        ? Promise.resolve(jsonResponse([]))
+        : (pages(url, init) as Promise<Response>),
+    );
+    await renderWithLanguage(
+      <Routes>
+        <Route path="/teams/:teamId/metrics" element={<MetricSettingsPage />} />
+        <Route path="/teams/:teamId/projects-and-products" element={<ProjectsAndProductsPage />} />
+      </Routes>,
+      'en',
+      { route: `/teams/${TEAM_ID}/metrics`, auth: { email: LEADER } },
+    );
+    const create = en.createMetric;
+
+    await user.click(await screen.findByRole('button', { name: en.metrics.create }));
+    let dialog = within(screen.getByRole('dialog', { name: en.metrics.create }));
+    await user.click(dialog.getByRole('radio', { name: create.source_project }));
+    await user.click(await dialog.findByRole('link', { name: create.createProject }));
+
+    await screen.findByRole('heading', { name: 'Projects and products of Platform' });
+    await user.click(screen.getByRole('button', { name: list.addProject }));
+    const form = within(screen.getByRole('dialog', { name: list.addProject }));
+    await user.type(form.getByLabelText(common.code), 'PRJ-060');
+    await user.type(form.getByLabelText(common.name), 'Data platform');
+    await user.type(form.getByLabelText(list.managerEmail), 'ewa@example.com');
+    await user.type(form.getByLabelText(common.startDate), '2026-11-01');
+    await user.type(form.getByLabelText(common.endDate), '2027-06-30');
+    await user.click(form.getByRole('button', { name: list.save }));
+    await screen.findByRole('link', { name: 'PRJ-060 · Data platform' });
+
+    await user.click(screen.getByRole('link', { name: en.back.metricSettings }));
+
+    await user.click(await screen.findByRole('button', { name: en.metrics.create }));
+    dialog = within(screen.getByRole('dialog', { name: en.metrics.create }));
+    await user.click(dialog.getByRole('radio', { name: create.source_project }));
+    const choice = await dialog.findByLabelText(create.projectLabel);
+    expect(
+      within(choice).getByRole('option', { name: 'PRJ-060 · Data platform' }),
+    ).toBeInTheDocument();
   });
 });
 

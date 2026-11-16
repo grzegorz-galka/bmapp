@@ -1199,3 +1199,43 @@ describe('names can be hidden across the board', () => {
     await waitFor(() => expect(namesShown()).toContain(LEADER_NAME));
   });
 });
+
+// Requirement: A metric shows its source (metrics).
+describe("a tile's source icon", () => {
+  function tileNamed(name: string): HTMLElement {
+    return screen.getByRole('heading', { name }).closest('li')!;
+  }
+
+  it("a project's metric on the board", async () => {
+    fixtures.boards['m-2026-10-14'] = board('2026-10-14', {
+      metrics: [
+        tile({
+          metric: definition({
+            id: 'metric-budget',
+            name: 'Budget consumed',
+            project: { id: 'prj-1', code: 'PRJ-042', name: 'Billing rewrite', active: true },
+          }),
+        }),
+      ],
+    });
+    await renderBoard();
+    await screen.findByRole('heading', { name: 'PRJ-042 · Budget consumed' });
+
+    const tileItem = tileNamed('PRJ-042 · Budget consumed');
+    const icon = within(tileItem).getByRole('img', { name: 'Project PRJ-042' });
+    expect(icon).toHaveAttribute('title', 'Project PRJ-042');
+    // Drawn in the corner, last in the tile, so the tile is read first.
+    expect(tileItem.lastElementChild).toBe(icon);
+  });
+
+  it('a custom metric', async () => {
+    fixtures.boards['m-2026-10-14'] = board('2026-10-14', {
+      metrics: [tile({ metric: definition({ name: 'Lead time' }) })],
+    });
+    await renderBoard();
+    await screen.findByRole('heading', { name: 'Lead time' });
+
+    const icon = within(tileNamed('Lead time')).getByRole('img', { name: en.sourceIcon.custom });
+    expect(icon).toHaveAttribute('title', en.sourceIcon.custom);
+  });
+});
