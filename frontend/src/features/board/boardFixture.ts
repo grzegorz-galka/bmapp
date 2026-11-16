@@ -78,7 +78,7 @@ export function definition(overrides: Partial<MetricDefinition> = {}): MetricDef
   return {
     id: 'metric-revenue',
     team_id: TEAM_ID,
-    scope: 'board',
+    metric_type: null,
     name: 'Revenue',
     unit: '%',
     decimals: 1,
@@ -87,7 +87,6 @@ export function definition(overrides: Partial<MetricDefinition> = {}): MetricDef
     position: 0,
     owner: null,
     retired: false,
-    retired_in_catalogue: false,
     hidden: false,
     derivation: null,
     project: null,

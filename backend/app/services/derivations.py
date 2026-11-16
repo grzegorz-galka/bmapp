@@ -190,12 +190,8 @@ def load_derivations(session: Session, metrics: Iterable[Metric]) -> None:
         set_committed_value(metric, "derivation_sources", grouped[metric_id])
 
 
-def refuse_removing_a_source(
-    session: Session, metric_id: uuid.UUID, team_id: uuid.UUID | None = None
-) -> None:
-    """Refuse when a derivation reads this metric - on this team's board, when one is named."""
+def refuse_removing_a_source(session: Session, metric_id: uuid.UUID) -> None:
+    """Refuse when a derivation on any board reads this metric."""
     reads_it = exists().where(MetricDerivationSource.source_metric_id == metric_id)
-    if team_id is not None:
-        reads_it = reads_it.where(MetricDerivationSource.source_team_id == team_id)
     if session.scalar(select(reads_it)):
         raise MetricDerivationSourceError(metric_id)

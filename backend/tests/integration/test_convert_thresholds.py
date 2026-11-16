@@ -1,5 +1,8 @@
 """The threshold conversion against the database, its result read back through the API."""
 
+import datetime
+import uuid
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -9,9 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.models import MetricThreshold
 from scripts.convert_thresholds import RULE_MAPPING, ConversionError, convert, parse_mapping
-from tests.integration.global_metrics_api import include
-from tests.integration.global_metrics_seed import seed_global_metric, seed_global_threshold
 from tests.integration.meetings_api import open_meeting
+from tests.integration.metric_types_api import add_linked_metric, add_type
 from tests.integration.metrics_api import (
     add_metric,
     board_of,
@@ -46,8 +48,9 @@ def board(client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch)
     """A board with one metric for each way a version converts, and values at a meeting.
 
     OTIF converts by its mapping row, Revenue by the default, Backlog keeps
-    its range under the target value 0, and the global Availability by the
-    default; Effort is a band, which only a mapping row converts.
+    its range under the target value 0, and Availability, linked to a metric
+    type whose version is converted, by the default; Effort is a band, which
+    only a mapping row converts.
     """
     freeze_today(monkeypatch)
     team = register(client, "Zarząd")
@@ -71,10 +74,11 @@ def board(client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch)
         amber_lo="70",
         amber_hi="73",
     )
-    availability = seed_global_metric(session, "Availability")
-    seed_global_threshold(session, availability, "2026-07-01", green_lo="100", amber_lo="98")
-    session.commit()
-    include(session, team["id"], availability, position=4)
+    availability_type = add_type(client, "Availability")
+    seed_type_version_before_target_values(
+        session, availability_type["id"], "2026-07-01", green_lo="100", amber_lo="98"
+    )
+    availability = add_linked_metric(client, team["id"], availability_type["id"])["id"]
 
     meeting = open_meeting(client, team["id"], "2026-10-14")
     for name, value in (
@@ -86,6 +90,22 @@ def board(client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch)
         record(client, team["id"], meeting["id"], metrics[name]["id"], value=value)
     record(client, team["id"], meeting["id"], availability, value="98.5")
     return {"team": team, "meeting": meeting}
+
+
+def seed_type_version_before_target_values(
+    session: Session, metric_type_id: str, effective_from: str, **bounds: str
+) -> None:
+    """A metric type's version as one recorded before target values existed: boundaries only."""
+    session.add(
+        MetricThreshold(
+            metric_type_id=uuid.UUID(metric_type_id),
+            effective_from=datetime.date.fromisoformat(effective_from),
+            reason="Before target values",
+            recorded_by_email="earlier@example.com",
+            **{key: Decimal(value) for key, value in bounds.items()},
+        )
+    )
+    session.commit()
 
 
 def _versions(session: Session) -> list[tuple[object, ...]]:
@@ -135,6 +155,15 @@ def test_apply_adds_twins_without_changing_a_version_or_a_status(
     assert len(twins) == len(result.proposals) == 6
     assert {twin[COLUMNS.index("recorded_by_email")] for twin in twins} == {ACTOR}
     assert all(twin[COLUMNS.index("target_value")] is not None for twin in twins)
+    # The type's twin is the type's, judging its linked metric.
+    availability = next(p for p in result.proposals if p.metric.name == "Availability")
+    assert availability.metric.team is None
+    assert session.scalars(
+        select(MetricThreshold.metric_type_id).where(
+            MetricThreshold.metric_type_id == availability.metric.id,
+            MetricThreshold.target_value.is_not(None),
+        )
+    ).all() == [availability.metric.id]
     otif = next(p for p in result.proposals if p.metric.name == "OTIF")
     assert otif.reason == f"Conversion to target value: {RULE_MAPPING}"
     assert result.changes == []

@@ -4,28 +4,25 @@ import {
   addMetricGroup,
   addThreshold,
   changeMetric,
-  copyMetric,
   deleteMetric,
   deleteMetricGroup,
+  detachMetric,
   getMetricGroups,
   getMetrics,
   getThresholds,
   getTrend,
-  includeGlobalMetric,
   putMetricLayout,
   renameMetricGroup,
   type Metric,
   type MetricChange,
-  type MetricCopy,
   type MetricCreate,
   type MetricGroup,
-  type MetricInclusion,
   type MetricLayout,
   type MetricTrend,
   type Threshold,
   type ThresholdCreate,
 } from '../../api/metrics';
-import { GLOBAL_METRICS_QUERY_KEY } from '../globalMetrics/useGlobalMetrics';
+import { METRIC_TYPES_QUERY_KEY } from '../metricTypes/useMetricTypes';
 import { applyLayout } from './layout';
 
 /*
@@ -82,25 +79,32 @@ function useMetricsMutation<Variables, Result>(
   });
 }
 
-export function useAddMetric(teamId: string) {
-  return useMetricsMutation(teamId, (metric: MetricCreate) => addMetric(teamId, metric));
-}
-
-/** Include a global metric. Its catalogue entry counts one more board. */
-export function useIncludeGlobalMetric(teamId: string) {
+/*
+ * A write that links or unlinks a metric also changes how many metrics the
+ * type counts, so it refreshes the catalogue as well as the board's metrics.
+ */
+function useLinkingMutation<Variables, Result>(
+  teamId: string,
+  mutationFn: (variables: Variables) => Promise<Result>,
+) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (inclusion: MetricInclusion) => includeGlobalMetric(teamId, inclusion),
+    mutationFn,
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: metricsQueryKey(teamId) }),
-        queryClient.invalidateQueries({ queryKey: GLOBAL_METRICS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: METRIC_TYPES_QUERY_KEY }),
       ]),
   });
 }
 
-export function useCopyMetric(teamId: string) {
-  return useMetricsMutation(teamId, (copy: MetricCopy) => copyMetric(teamId, copy));
+export function useAddMetric(teamId: string) {
+  return useLinkingMutation(teamId, (metric: MetricCreate) => addMetric(teamId, metric));
+}
+
+/** Detach a metric from its type: it keeps the type's thresholds as its own. */
+export function useDetachMetric(teamId: string) {
+  return useLinkingMutation(teamId, (metricId: string) => detachMetric(teamId, metricId));
 }
 
 export function useChangeMetric(teamId: string) {
@@ -111,17 +115,8 @@ export function useChangeMetric(teamId: string) {
   );
 }
 
-/** Delete an own metric, or remove a global one from the board - which changes its board count. */
 export function useDeleteMetric(teamId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (metricId: string) => deleteMetric(teamId, metricId),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: metricsQueryKey(teamId) }),
-        queryClient.invalidateQueries({ queryKey: GLOBAL_METRICS_QUERY_KEY }),
-      ]),
-  });
+  return useLinkingMutation(teamId, (metricId: string) => deleteMetric(teamId, metricId));
 }
 
 export function useAddThreshold(teamId: string) {

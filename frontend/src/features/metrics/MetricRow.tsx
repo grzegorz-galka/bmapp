@@ -2,12 +2,12 @@ import { useState, type FormEvent, type HTMLAttributes, type ReactNode } from 'r
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { metricLabel } from '../../api/metricLabel';
-import type { Metric, MetricCreate } from '../../api/metrics';
+import type { Metric } from '../../api/metrics';
 import type { Member } from '../../api/teams';
 import { describeFailure } from '../../i18n/apiErrors';
 import { useFormat } from '../../i18n/format';
-import { describeThreshold, GlobalMark } from './display';
-import { HiddenSwitch, MetricForm } from './MetricForm';
+import { describeThreshold } from './display';
+import { HiddenSwitch, MetricForm, type MetricDraft } from './MetricForm';
 import {
   DerivationReading,
   toDerivationDraft,
@@ -15,7 +15,14 @@ import {
   type DerivationDraft,
 } from './DerivationEditor';
 import { ThresholdDialog, ThresholdHistory } from './thresholds';
-import { useAddThreshold, useChangeMetric, useDeleteMetric, useThresholds } from './useMetrics';
+import {
+  useAddThreshold,
+  useChangeMetric,
+  useDeleteMetric,
+  useDetachMetric,
+  useThresholds,
+} from './useMetrics';
+import { Modal } from '../../components/Modal';
 import {
   ArchiveIcon,
   EditIcon,
@@ -31,7 +38,7 @@ import styles from './metrics.module.css';
 import teamStyles from '../teams/teams.module.css';
 import meetingStyles from '../meetings/meetings.module.css';
 
-type Panel = 'none' | 'edit' | 'threshold' | 'history';
+type Panel = 'none' | 'edit' | 'threshold' | 'history' | 'detach';
 
 /** What a threshold's dialog and history need of a metric. */
 type ThresholdSubject = Pick<Metric, 'id' | 'name' | 'unit' | 'decimals' | 'direction'>;
@@ -64,17 +71,18 @@ export function MetricRow({
   const changeMetric = useChangeMetric(teamId);
   const deleteMetric = useDeleteMetric(teamId);
   const [panel, setPanel] = useState<Panel>('none');
-  const [draft, setDraft] = useState<MetricCreate>(() => toDraft(metric));
+  const detach = useDetachMetric(teamId);
+  const [draft, setDraft] = useState<MetricDraft>(() => toDraft(metric));
   const [derivation, setDerivation] = useState<DerivationDraft>(() =>
     toDerivationDraft(metric.derivation, format),
   );
   // Among the board's metrics, a project's or product's is named after it.
   const name = metricLabel(metric);
-  // A global metric's definition and thresholds are the catalogue's: the
-  // board places it, retires it here or removes it, and nothing else.
-  const global = metric.scope === 'global';
+  // A linked metric's unit, decimals, direction and thresholds are its type's:
+  // the board names it, places it, derives it, retires it or detaches it.
+  const linkedType = metric.metric_type;
   // A project's or product's metric is never derived (derived-metrics).
-  const derivable = !global && !metric.project && !metric.product;
+  const derivable = !metric.project && !metric.product;
   // Retired because its project or product is inactive: the placement's own
   // switch is not what retired it, so it is not offered.
   const retiredWith =
@@ -87,6 +95,7 @@ export function MetricRow({
   function open(next: Panel) {
     changeMetric.reset();
     deleteMetric.reset();
+    detach.reset();
     if (next === 'edit') {
       setDraft(toDraft(metric));
       setDerivation(toDerivationDraft(metric.derivation, format));
@@ -104,15 +113,13 @@ export function MetricRow({
     const unchanged =
       JSON.stringify(derived) ===
       JSON.stringify(toDerivationWrite(toDerivationDraft(metric.derivation, format), format));
-    const change = global
-      ? placement
-      : {
-          name: draft.name,
-          unit: draft.unit,
-          decimals: draft.decimals,
-          ...placement,
-          ...(unchanged ? {} : { derivation: derived }),
-        };
+    const change = {
+      name: draft.name,
+      // What a linked metric inherits is never sent: the type changes it.
+      ...(linkedType ? {} : { unit: draft.unit, decimals: draft.decimals }),
+      ...placement,
+      ...(unchanged ? {} : { derivation: derived }),
+    };
     changeMetric.mutate({ metricId: metric.id, change }, { onSuccess: () => setPanel('none') });
   }
 
@@ -123,7 +130,9 @@ export function MetricRow({
     metric.owner ? t('metrics.owner', { name: metric.owner.display_name }) : null,
   ].filter(Boolean);
   const rowError =
-    panel === 'edit' ? undefined : describeFailure(t, changeMetric.error ?? deleteMetric.error);
+    panel === 'edit' || panel === 'detach'
+      ? undefined
+      : describeFailure(t, changeMetric.error ?? deleteMetric.error);
 
   return (
     <li
@@ -134,12 +143,6 @@ export function MetricRow({
         <span className={teamStyles.itemMain}>
           <span className={teamStyles.itemName}>
             {name}
-            {global && (
-              <>
-                {' '}
-                <GlobalMark />
-              </>
-            )}
             {metric.retired && (
               <span className={teamStyles.leaderMark}>{t('metrics.retired')}</span>
             )}
@@ -162,8 +165,11 @@ export function MetricRow({
               idPrefix={`metric-${metric.id}`}
             />
           )}
-          {metric.retired_in_catalogue && (
-            <span className={teamStyles.itemMeta}>{t('metrics.retiredInCatalogue')}</span>
+          {linkedType && (
+            <span className={teamStyles.itemMeta}>
+              {t('metrics.linkedTo', { name: linkedType.name })} · {t('metrics.linkedNote')}{' '}
+              <Link to="/metric-types">{t('nav.metricTypes')}</Link>
+            </span>
           )}
           {retiredWith && (
             <span className={teamStyles.itemMeta}>
@@ -174,13 +180,8 @@ export function MetricRow({
               )}
             </span>
           )}
-          {global && (
-            <span className={teamStyles.itemMeta}>
-              {t('metrics.globalNote')} <Link to="/global-metrics">{t('nav.globalMetrics')}</Link>
-            </span>
-          )}
         </span>
-        {/* Where the board shows it is the board's, for a global metric too. */}
+        {/* Where the board shows it is the board's, for a linked metric too. */}
         {mayConfigure && (
           <span className={styles.rowCorner}>
             <HiddenSwitch
@@ -202,14 +203,14 @@ export function MetricRow({
             <button
               type="button"
               className={controls.button}
-              aria-label={t(global ? 'metrics.editPlacementLabel' : 'metrics.editLabel', { name })}
+              aria-label={t('metrics.editLabel', { name })}
               onClick={() => open('edit')}
             >
               <EditIcon />
-              {global ? t('metrics.editPlacement') : t('metrics.edit')}
+              {t('metrics.edit')}
             </button>
           )}
-          {mayConfigure && !global && (
+          {mayConfigure && !linkedType && (
             <button
               type="button"
               className={controls.button}
@@ -230,13 +231,25 @@ export function MetricRow({
             <HistoryIcon />
             {t('metrics.history')}
           </button>
+          {mayConfigure && linkedType && (
+            <button
+              type="button"
+              className={controls.button}
+              aria-haspopup="dialog"
+              aria-label={t('metrics.detachLabel', { name })}
+              onClick={() => open('detach')}
+            >
+              <UnlinkIcon />
+              {t('metrics.detach')}
+            </button>
+          )}
         </span>
         {/* Ending, then arranging, always in this order against the right edge. */}
         {mayConfigure && (
           <span className={styles.actionsEnd}>
-            {/* The board's switch cannot undo the catalogue's retirement, nor
-                that of an inactive project or product: reactivating it does. */}
-            {metric.retired_in_catalogue || retiredWith ? (
+            {/* The board's switch cannot undo the retirement of an inactive
+                project or product: reactivating it does. */}
+            {retiredWith ? (
               <span className={styles.steadyWidth} />
             ) : (
               <button
@@ -258,11 +271,11 @@ export function MetricRow({
               type="button"
               className={`${controls.button} ${styles.steadyWidth}`}
               disabled={deleteMetric.isPending}
-              aria-label={t(global ? 'metrics.removeLabel' : 'metrics.deleteLabel', { name })}
+              aria-label={t('metrics.deleteLabel', { name })}
               onClick={() => deleteMetric.mutate(metric.id)}
             >
-              {global ? <UnlinkIcon /> : <TrashIcon />}
-              {global ? t('metrics.remove') : t('metrics.delete')}
+              <TrashIcon />
+              {t('metrics.delete')}
             </button>
             {arrange}
           </span>
@@ -286,9 +299,8 @@ export function MetricRow({
             submitLabel={changeMetric.isPending ? t('metrics.saving') : t('metrics.save')}
             pending={changeMetric.isPending}
             directionFixed
-            definition={!global}
-            // A global metric is never derived: its definition is the catalogue's.
-            // Nor is a project's or product's metric.
+            inherited={linkedType ? metric : undefined}
+            // A project's or product's metric is never derived.
             derivation={
               !derivable
                 ? undefined
@@ -297,7 +309,38 @@ export function MetricRow({
           />
         </div>
       )}
-      {panel === 'threshold' && !global && (
+      {panel === 'detach' && linkedType && (
+        <Modal labelledBy={`detach-metric-${metric.id}`} onClose={() => setPanel('none')}>
+          <section className={styles.dialogBody}>
+            <h2
+              id={`detach-metric-${metric.id}`}
+              className={`${meetingStyles.subheading} ${styles.dialogHeading}`}
+            >
+              {t('metrics.detachHeading', { name })}
+            </h2>
+            <p>{t('metrics.detachBody', { type: linkedType.name })}</p>
+            <span className={teamStyles.actions}>
+              <button
+                type="button"
+                className={controls.default}
+                disabled={detach.isPending}
+                onClick={() => detach.mutate(metric.id, { onSuccess: () => setPanel('none') })}
+              >
+                {detach.isPending ? t('metrics.detaching') : t('metrics.detach')}
+              </button>
+              <button type="button" className={controls.button} onClick={() => setPanel('none')}>
+                {t('metrics.cancel')}
+              </button>
+            </span>
+            {detach.error && (
+              <p role="alert" className={teamStyles.itemError}>
+                {describeFailure(t, detach.error)}
+              </p>
+            )}
+          </section>
+        </Modal>
+      )}
+      {panel === 'threshold' && !linkedType && (
         <BoardThresholdDialog teamId={teamId} metric={metric} onClose={() => setPanel('none')} />
       )}
       {panel === 'history' && <BoardThresholdHistory teamId={teamId} metric={metric} />}
@@ -312,7 +355,7 @@ export function MetricRow({
   );
 }
 
-function toDraft(metric: Metric): MetricCreate {
+function toDraft(metric: Metric): MetricDraft {
   return {
     name: metric.name,
     unit: metric.unit,

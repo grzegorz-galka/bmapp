@@ -5,7 +5,7 @@ import { metricLabel } from '../../api/metricLabel';
 import type { DerivedValue, MetricDefinition, Status, TrendPoint } from '../../api/metrics';
 import { describeFailure } from '../../i18n/apiErrors';
 import { useFormat } from '../../i18n/format';
-import { describeThreshold, GlobalMark, StatusBadge, ThresholdList } from '../metrics/display';
+import { describeThreshold, StatusBadge, ThresholdList } from '../metrics/display';
 import { useThresholds, useTrend } from '../metrics/useMetrics';
 import { Modal } from '../../components/Modal';
 import { notDerivedMessage, sameDecimal } from './derivationMessages';
@@ -101,7 +101,6 @@ export function MetricDetail({
             <h2 id={headingId} className={styles.detailHeading}>
               {metricLabel(metric)}
             </h2>
-            {metric.scope === 'global' && <GlobalMark />}
           </span>
           <button ref={close} type="button" className={controls.button} onClick={onClose}>
             {t('detail.close')}

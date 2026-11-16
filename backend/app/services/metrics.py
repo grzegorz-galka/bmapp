@@ -10,7 +10,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from sqlalchemy import ColumnElement, and_, exists, func, select, update
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, contains_eager
 
@@ -19,30 +19,28 @@ from app.core.exceptions import (
     DerivationProjectMetricError,
     DuplicateMetricGroupNameError,
     DuplicateMetricNameError,
-    GlobalMetricAlreadyIncludedError,
-    GlobalMetricReadOnlyError,
-    MetricCopySourceGlobalError,
-    MetricCopySourceProductError,
-    MetricCopySourceProjectError,
     MetricDirectionImmutableError,
     MetricGroupNotFoundError,
     MetricHasValuesError,
     MetricLayoutStaleError,
     MetricNotFoundError,
+    MetricNotTypeLinkedError,
     MetricOwnerNotMemberError,
     MetricProjectAndProductError,
-    MetricRetiredError,
+    MetricTypeLinkedError,
+    MetricTypeNotFoundError,
+    MetricTypeRetiredError,
     ProductNotFoundError,
     ProjectNotFoundError,
     TeamNotFoundError,
 )
-from app.core.metric_enums import Direction, Scope
+from app.core.metric_enums import Direction
 from app.models import (
     BoardMetric,
-    Meeting,
     Metric,
     MetricGroup,
     MetricThreshold,
+    MetricType,
     MetricValue,
     Product,
     Project,
@@ -50,9 +48,7 @@ from app.models import (
     TeamMember,
 )
 from app.schemas.metric import (
-    GlobalMetricInclusion,
     MetricChange,
-    MetricCopy,
     MetricCreate,
     MetricGroupCreate,
     MetricGroupRename,
@@ -90,16 +86,16 @@ BOARD_ORDER = (
 def active_placement() -> ColumnElement[bool]:
     """Whether a placement is active on its board, as SQL over `BoardMetric` and `Metric`.
 
-    Not retired on the board, not retired in the catalogue, and not of an
-    inactive project or product. Every reader that counts, shows or chases
-    a board's active metrics filters by this, so they cannot disagree;
+    Not retired on the board, and not of an inactive project or product. A
+    retired metric type retires nothing: its linked metrics carry on. Every
+    reader that counts, shows or chases a board's active metrics filters by
+    this, so they cannot disagree;
     `BoardMetric.retired` is its Python twin. The parent's status is read,
     never copied onto the placement, so reactivating a project leaves a
     metric retired by hand retired.
     """
     return and_(
         BoardMetric.retired_on_board.is_(False),
-        Metric.retired.is_(False),
         ~exists().where(Project.id == Metric.project_id, Project.active.is_(False)),
         ~exists().where(Product.id == Metric.product_id, Product.active.is_(False)),
     )
@@ -116,9 +112,11 @@ class MetricWithThreshold:
 def add_metric(
     session: Session, team_id: uuid.UUID, payload: MetricCreate, actor_email: str
 ) -> BoardMetric:
-    """Add a metric of the board's own, with no threshold yet and not retired.
+    """Add a metric of the board's own, not retired, with no threshold of its own.
 
-    With a derivation, when one is given. A metric of one of the team's
+    Linked to a metric type when one is given: the type's unit, decimals and
+    direction are taken, the type's name too unless one is given, and the
+    type's thresholds judge it. With a derivation, when one is given. A metric of one of the team's
     projects or products is never derived, arrives hidden unless asked to
     show, is owned by the manager or product owner when no owner is given
     and they are a member, and is named uniquely within its project or
@@ -127,6 +125,7 @@ def add_metric(
     if session.get(Team, team_id) is None:
         raise TeamNotFoundError(team_id)
     parent = _parent(session, team_id, payload.project_id, payload.product_id)
+    metric_type = _linkable_type(session, payload)
     if payload.derivation is not None:
         _refuse_a_derivation_with_a_parent(payload.project_id, payload.product_id)
     owner_id = payload.owner_employee_id
@@ -136,8 +135,9 @@ def add_metric(
     _require_group(session, team_id, payload.group_id)
     if payload.derivation is not None:
         check_derivation(session, team_id, None, payload.derivation)
+    name = payload.name if payload.name is not None else _type_name(metric_type)
     if parent is None:
-        lock_boards_and_check_name(session, [team_id], payload.name)
+        lock_board_and_check_name(session, team_id, name)
     else:
         # Named within its project or product, where the index decides; the
         # position is still the board's, so additions take turns.
@@ -146,10 +146,8 @@ def add_metric(
         team_id=team_id,
         project_id=payload.project_id,
         product_id=payload.product_id,
-        name=payload.name,
-        unit=payload.unit,
-        decimals=payload.decimals,
-        direction=payload.direction,
+        name=name,
+        **_definition(payload, metric_type),
     )
     set_derivation(session, metric, payload.derivation)
     placement = BoardMetric(
@@ -161,11 +159,65 @@ def add_metric(
         hidden=payload.hidden_on_arrival,
     )
     session.add(placement)
-    _commit(session, payload.name)
-    # Set by its column only, so the project or product is read on the way out.
-    session.expire(metric, ["project", "product"])
+    _commit(session, name)
+    # Set by their columns only, so the project, product and type are read on
+    # the way out.
+    session.expire(metric, ["project", "product", "metric_type"])
     logger.info("Metric %s of team %s added by %s", metric.id, team_id, actor_email)
+    if metric_type is not None:
+        logger.info(
+            "Metric %s of team %s linked to metric type %s by %s",
+            metric.id,
+            team_id,
+            metric_type.id,
+            actor_email,
+        )
     return placement
+
+
+#: What a linked metric takes from its type, and so may not be given beside it.
+_INHERITED_KEYS = ("unit", "decimals", "direction")
+
+
+def _linkable_type(session: Session, payload: MetricCreate) -> MetricType | None:
+    """The active metric type a new metric is linked to, or none.
+
+    Locked for share, so the type cannot be retired, deleted or changed
+    between this check and the commit. A definition field sent beside it is
+    refused: the type gives the definition.
+    """
+    if payload.metric_type_id is None:
+        return None
+    metric_type = session.scalar(
+        select(MetricType).where(MetricType.id == payload.metric_type_id).with_for_update(read=True)
+    )
+    if metric_type is None:
+        raise MetricTypeNotFoundError(payload.metric_type_id, field="metric_type_id")
+    if metric_type.retired:
+        raise MetricTypeRetiredError(metric_type.id)
+    for key in _INHERITED_KEYS:
+        if key in payload.model_fields_set:
+            raise MetricTypeLinkedError(key)
+    return metric_type
+
+
+def _type_name(metric_type: MetricType | None) -> str:
+    """The name a linked metric takes when none is given; the schema saw one is."""
+    assert metric_type is not None  # MetricCreate requires a name without a type
+    return metric_type.name
+
+
+def _definition(payload: MetricCreate, metric_type: MetricType | None) -> dict[str, object]:
+    """The unit, decimals and direction of a new metric: its type's, or as given."""
+    if metric_type is not None:
+        return {
+            "metric_type_id": metric_type.id,
+            "unit": metric_type.unit,
+            "decimals": metric_type.decimals,
+            "direction": metric_type.direction,
+        }
+    assert payload.direction is not None  # MetricCreate requires one without a type
+    return {"unit": payload.unit, "decimals": payload.decimals, "direction": payload.direction}
 
 
 def _parent(
@@ -214,120 +266,6 @@ def _refuse_a_derivation_with_a_parent(
         raise DerivationProjectMetricError()
     if product_id is not None:
         raise DerivationProductMetricError()
-
-
-def include_global_metric(
-    session: Session, team_id: uuid.UUID, payload: GlobalMetricInclusion, actor_email: str
-) -> BoardMetric:
-    """Place an active global metric on a board, once, under a name the board has free."""
-    if session.get(Team, team_id) is None:
-        raise TeamNotFoundError(team_id)
-    metric = session.get(Metric, payload.global_metric_id)
-    if metric is None or metric.team_id is not None:
-        raise MetricNotFoundError(payload.global_metric_id)
-    if metric.retired:
-        raise MetricRetiredError(metric.id)
-    _require_member_owner(session, team_id, payload.owner_employee_id)
-    _require_group(session, team_id, payload.group_id)
-    # The metric itself is excluded from the name check so that including it
-    # twice reads as that, and checked for only once the board is locked.
-    lock_boards_and_check_name(
-        session, [team_id], metric.name, exclude_metric_id=metric.id, field="global_metric_id"
-    )
-    if session.get(BoardMetric, (team_id, metric.id)) is not None:
-        raise GlobalMetricAlreadyIncludedError(metric.id)
-    placement = BoardMetric(
-        team_id=team_id,
-        metric=metric,
-        group_id=payload.group_id,
-        position=_next_position(session, team_id, payload.group_id),
-        owner_employee_id=payload.owner_employee_id,
-        hidden=payload.hidden,
-    )
-    session.add(placement)
-    session.commit()
-    logger.info("Global metric %s included in team %s by %s", metric.id, team_id, actor_email)
-    return placement
-
-
-def copy_metric(
-    session: Session, team_id: uuid.UUID, payload: MetricCopy, actor_email: str
-) -> BoardMetric:
-    """Copy a board's own metric, of any board, onto this one as a metric of its own.
-
-    The definition and every threshold version come along, each with its
-    target value and tolerances or its boundaries; the source's group, owner
-    and hiding, which belong to the source's board, its derivation, whose
-    sources were chosen for that board, and the values do not.
-    The copy goes last into the group named, or among the ungrouped, and is
-    hidden only when the request asks. No link to the source is kept, so
-    later changes on either side stay there.
-    """
-    if session.get(Team, team_id) is None:
-        raise TeamNotFoundError(team_id)
-    source = session.get(Metric, payload.source_metric_id)
-    if source is None:
-        raise MetricNotFoundError(payload.source_metric_id)
-    if source.team_id is None:
-        raise MetricCopySourceGlobalError(source.id)
-    if source.project_id is not None:
-        raise MetricCopySourceProjectError(source.id)
-    if source.product_id is not None:
-        raise MetricCopySourceProductError(source.id)
-    _require_group(session, team_id, payload.group_id)
-    name = payload.name or source.name
-    lock_boards_and_check_name(session, [team_id], name)
-    metric = Metric(
-        id=uuid.uuid4(),
-        team_id=team_id,
-        name=name,
-        unit=source.unit,
-        decimals=source.decimals,
-        direction=source.direction,
-    )
-    placement = BoardMetric(
-        team_id=team_id,
-        metric=metric,
-        group_id=payload.group_id,
-        position=_next_position(session, team_id, payload.group_id),
-        hidden=payload.hidden,
-    )
-    session.add(placement)
-    versions = session.scalars(
-        select(MetricThreshold)
-        .where(MetricThreshold.metric_id == source.id)
-        .order_by(MetricThreshold.effective_from, MetricThreshold.recorded_at)
-    ).all()
-    # Same-date versions are told apart by when they were recorded, so the
-    # copies are stamped explicitly, in the source's order, a microsecond
-    # apart: the copy then has the source's version in force on every date.
-    copied_at = datetime.datetime.now(datetime.UTC)
-    session.add_all(
-        MetricThreshold(
-            metric_id=metric.id,
-            effective_from=version.effective_from,
-            target_value=version.target_value,
-            green_pct=version.green_pct,
-            amber_pct=version.amber_pct,
-            green_lo=version.green_lo,
-            green_hi=version.green_hi,
-            amber_lo=version.amber_lo,
-            amber_hi=version.amber_hi,
-            reason=version.reason,
-            recorded_by_email=actor_email,
-            recorded_at=copied_at + datetime.timedelta(microseconds=i),
-        )
-        for i, version in enumerate(versions)
-    )
-    _commit(session, name)
-    logger.info(
-        "Metric %s copied from metric %s onto team %s by %s",
-        metric.id,
-        source.id,
-        team_id,
-        actor_email,
-    )
-    return placement
 
 
 def list_metrics(
@@ -388,8 +326,8 @@ def change_metric(
     placement = get_board_metric(session, team_id, metric_id)
     metric = placement.metric
     changes = payload.model_dump(exclude_unset=True)
-    if metric.scope is Scope.GLOBAL:
-        _refuse_a_global_definition_change(metric, changes)
+    if metric.metric_type_id is not None:
+        _refuse_an_inherited_change(metric, changes)
     direction = changes.pop("direction", metric.direction)
     if direction != metric.direction:
         raise MetricDirectionImmutableError()
@@ -403,7 +341,7 @@ def change_metric(
     has_parent = metric.project_id is not None or metric.product_id is not None
     if "name" in changes and changes["name"] != metric.name and not has_parent:
         # A project's or product's metric is named within it, where the index decides.
-        lock_boards_and_check_name(session, [team_id], changes["name"], exclude_metric_id=metric_id)
+        lock_board_and_check_name(session, team_id, changes["name"], exclude_metric_id=metric_id)
     if "group_id" in changes and changes["group_id"] != placement.group_id:
         # Moved to another group, or out of every group: last there.
         _require_group(session, team_id, changes["group_id"])
@@ -428,17 +366,16 @@ def change_metric(
     return placement
 
 
-def _refuse_a_global_definition_change(metric: Metric, changes: dict[str, object]) -> None:
-    """A board places a global metric; its definition is changed in the catalogue.
+def _refuse_an_inherited_change(metric: Metric, changes: dict[str, object]) -> None:
+    """A linked metric's unit and decimals are its type's until it is detached.
 
-    Repeating a property's current value is no change, so it is accepted and
-    dropped, as an unchanged direction is for a board's own metric. A global
-    metric is never derived, so only `derivation: null` repeats its value.
+    Repeating the current value is no change, so it is accepted and dropped,
+    as an unchanged direction is.
     """
-    for key in ("name", "unit", "decimals", "direction", "derivation"):
+    for key in ("unit", "decimals"):
         if key in changes:
             if changes[key] != getattr(metric, key):
-                raise GlobalMetricReadOnlyError(key)
+                raise MetricTypeLinkedError(key)
             del changes[key]
 
 
@@ -447,27 +384,13 @@ def delete_metric(
 ) -> None:
     """Delete a metric no value was ever recorded for, with its threshold versions.
 
-    For a global metric, remove it from this board only, while no value was
-    recorded for it at this team's meetings; other boards' values are theirs.
-    Either is refused while a derivation reads the metric on this board.
+    Refused while a derivation on any board reads it. A metric type it is
+    linked to stays, with its versions.
     """
     placement = get_board_metric(session, team_id, metric_id)
-    if placement.metric.scope is Scope.GLOBAL:
-        values_here = (
-            select(MetricValue.metric_id)
-            .join(Meeting, Meeting.id == MetricValue.meeting_id)
-            .where(MetricValue.metric_id == metric_id, Meeting.team_id == team_id)
-        )
-        if session.scalar(select(exists(values_here))):
-            raise MetricHasValuesError(metric_id)
-        refuse_removing_a_source(session, metric_id, team_id)
-        session.delete(placement)
-        session.commit()
-        logger.info("Global metric %s removed from team %s by %s", metric_id, team_id, actor_email)
-        return
     if session.scalar(select(exists().where(MetricValue.metric_id == metric_id))):
         raise MetricHasValuesError(metric_id)
-    refuse_removing_a_source(session, metric_id, team_id)
+    refuse_removing_a_source(session, metric_id)
     session.delete(placement)
     session.delete(placement.metric)
     session.commit()
@@ -487,11 +410,12 @@ def record_threshold(
     on record, and a mistake is corrected by a newer version.
     """
     placement = get_board_metric(session, team_id, metric_id)
-    if placement.metric.scope is Scope.GLOBAL:
-        # Whoever asks, an administrator included: a global threshold is
-        # recorded in the catalogue, so the board route is no back door.
-        raise GlobalMetricReadOnlyError()
-    version = new_threshold_version(placement.metric, payload, actor_email)
+    if placement.metric.metric_type_id is not None:
+        # Whoever asks, an administrator included: a linked metric's versions
+        # are its type's, recorded in the catalogue, so the board is no back door.
+        raise MetricTypeLinkedError()
+    version = new_threshold_version(placement.metric.direction, payload, actor_email)
+    version.metric_id = metric_id
     session.add(version)
     session.commit()
     session.refresh(version)
@@ -506,12 +430,11 @@ def record_threshold(
 
 
 def new_threshold_version(
-    metric: Metric, payload: ThresholdCreate, actor_email: str
+    direction: Direction, payload: ThresholdCreate, actor_email: str
 ) -> MetricThreshold:
-    """A version for a board's own metric or a global one, its shape read by direction."""
-    bounds = payload.bounds(metric.direction)
+    """A version for a metric or a metric type of this direction, its owner set by the caller."""
+    bounds = payload.bounds(direction)
     return MetricThreshold(
-        metric_id=metric.id,
         effective_from=payload.effective_from,
         target_value=bounds.target_value,
         green_pct=bounds.green_pct,
@@ -534,27 +457,113 @@ def list_thresholds(
 
 
 def threshold_history(session: Session, metric: Metric) -> list[ThresholdRead]:
-    """Every version of a metric, most recent first, each with the boundaries it amounts to."""
+    """Every version that judges a metric, most recent first, with the boundaries it amounts to.
+
+    A linked metric's are its type's.
+    """
+    owner = (
+        MetricThreshold.metric_id == metric.id
+        if metric.metric_type_id is None
+        else MetricThreshold.metric_type_id == metric.metric_type_id
+    )
+    return _history(session, owner, metric.direction)
+
+
+def type_threshold_history(
+    session: Session, metric_type_id: uuid.UUID, direction: Direction
+) -> list[ThresholdRead]:
+    """Every version of a metric type, most recent first."""
+    return _history(session, MetricThreshold.metric_type_id == metric_type_id, direction)
+
+
+def _history(
+    session: Session, owner: ColumnElement[bool], direction: Direction
+) -> list[ThresholdRead]:
     versions = session.scalars(
         select(MetricThreshold)
-        .where(MetricThreshold.metric_id == metric.id)
+        .where(owner)
         .order_by(MetricThreshold.effective_from.desc(), MetricThreshold.recorded_at.desc())
     )
-    return [read_threshold(version, metric.direction) for version in versions]
+    return [read_threshold(version, direction) for version in versions]
 
 
 def versions_by_metric(
     session: Session, metric_ids: Iterable[uuid.UUID]
 ) -> defaultdict[uuid.UUID, list[MetricThreshold]]:
-    """Every threshold version of these metrics, in one statement, keyed by metric."""
+    """Every threshold version that judges these metrics, keyed by the metric asked about.
+
+    A linked metric is judged by its type's versions, so two metrics linked
+    to one type each get the type's list. One statement however many
+    metrics: each asking metric joined to its own versions, or to its type's.
+    """
     ids = list(metric_ids)
     grouped: defaultdict[uuid.UUID, list[MetricThreshold]] = defaultdict(list)
-    if ids:
-        for version in session.scalars(
-            select(MetricThreshold).where(MetricThreshold.metric_id.in_(ids))
-        ):
-            grouped[version.metric_id].append(version)
+    if not ids:
+        return grouped
+    judges = or_(
+        and_(Metric.metric_type_id.is_(None), MetricThreshold.metric_id == Metric.id),
+        MetricThreshold.metric_type_id == Metric.metric_type_id,
+    )
+    rows = session.execute(
+        select(Metric.id, MetricThreshold).join(MetricThreshold, judges).where(Metric.id.in_(ids))
+    ).tuples()
+    for metric_id, version in rows:
+        grouped[metric_id].append(version)
     return grouped
+
+
+def detach_metric(
+    session: Session, team_id: uuid.UUID, metric_id: uuid.UUID, actor_email: str
+) -> BoardMetric:
+    """Detach a metric from its type, for good, copying the type's versions onto it.
+
+    Each version keeps its effective date, values, reason, who recorded it and
+    when, so every value keeps its status and same-date versions keep their
+    order. The definition is already the metric's own. Under a lock on the
+    metric row, so two detachments cannot both copy.
+    """
+    placement = get_board_metric(session, team_id, metric_id)
+    metric = session.scalars(
+        select(Metric)
+        .where(Metric.id == metric_id)
+        .with_for_update(of=Metric)
+        .execution_options(populate_existing=True)
+    ).one()
+    type_id = metric.metric_type_id
+    if type_id is None:
+        raise MetricNotTypeLinkedError(metric_id)
+    versions = session.scalars(
+        select(MetricThreshold).where(MetricThreshold.metric_type_id == type_id)
+    ).all()
+    session.add_all(
+        MetricThreshold(
+            metric_id=metric_id,
+            effective_from=version.effective_from,
+            target_value=version.target_value,
+            green_pct=version.green_pct,
+            amber_pct=version.amber_pct,
+            green_lo=version.green_lo,
+            green_hi=version.green_hi,
+            amber_lo=version.amber_lo,
+            amber_hi=version.amber_hi,
+            reason=version.reason,
+            recorded_by_email=version.recorded_by_email,
+            recorded_at=version.recorded_at,
+        )
+        for version in versions
+    )
+    metric.metric_type_id = None
+    session.commit()
+    session.refresh(placement)
+    logger.info(
+        "Metric %s of team %s detached from metric type %s by %s; %d versions copied",
+        metric_id,
+        team_id,
+        type_id,
+        actor_email,
+        len(versions),
+    )
+    return placement
 
 
 def read_threshold(version: TargetVersion, direction: Direction) -> ThresholdRead:
@@ -752,7 +761,7 @@ def get_board_metric(session: Session, team_id: uuid.UUID, metric_id: uuid.UUID)
     """A metric's placement on this board, with its definition loaded.
 
     `MetricNotFoundError` when the board has no such placement: another
-    team's metric, and a global metric this board does not include, alike.
+    team's metric alike.
     """
     placement = session.get(BoardMetric, (team_id, metric_id))
     if placement is None:
@@ -760,44 +769,33 @@ def get_board_metric(session: Session, team_id: uuid.UUID, metric_id: uuid.UUID)
     return placement
 
 
-def lock_boards_and_check_name(
+def lock_board_and_check_name(
     session: Session,
-    team_ids: Iterable[uuid.UUID],
+    team_id: uuid.UUID,
     name: str,
     *,
     exclude_metric_id: uuid.UUID | None = None,
-    field: str = "name",
 ) -> None:
-    """Refuse a name any metric on these boards already has, ignoring case.
+    """Refuse a name another metric of the board already has, ignoring case.
 
-    Own and included global metrics alike, retired ones too, but not a
-    project's or product's metric: it is named within its project or
-    product, and may repeat the board's names. The clash of an
-    own metric with a global one spans two tables, so no index can decide
-    it; instead every write that could create one locks the boards' team
-    rows first, which makes two concurrent writes take turns. Locked in id
-    order, so two writes over overlapping boards cannot deadlock.
+    Retired ones too, but not a project's or product's metric: it is named
+    within its project or product, and may repeat the board's names. The
+    unique index decides in the end; this reports the clash before anything
+    is written, and locks the board's team row so that additions take turns.
     `exclude_metric_id` is the metric being renamed, which may keep its name
     in another letter case.
     """
-    ids = sorted(set(team_ids))
-    if not ids:
-        return
-    session.execute(select(Team.id).where(Team.id.in_(ids)).order_by(Team.id).with_for_update())
-    clash = (
-        select(BoardMetric.metric_id)
-        .join(Metric, Metric.id == BoardMetric.metric_id)
-        .where(
-            BoardMetric.team_id.in_(ids),
-            func.lower(Metric.name) == name.lower(),
-            Metric.project_id.is_(None),
-            Metric.product_id.is_(None),
-        )
+    _lock_board(session, team_id)
+    clash = select(Metric.id).where(
+        Metric.team_id == team_id,
+        func.lower(Metric.name) == name.lower(),
+        Metric.project_id.is_(None),
+        Metric.product_id.is_(None),
     )
     if exclude_metric_id is not None:
         clash = clash.where(Metric.id != exclude_metric_id)
     if session.scalar(select(exists(clash))):
-        raise DuplicateMetricNameError(name, field)
+        raise DuplicateMetricNameError(name)
 
 
 def _require_member_owner(

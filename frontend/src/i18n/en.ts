@@ -30,7 +30,7 @@ export const en = {
     configuration: 'Configuration',
     teams: 'Teams',
     teamMetrics: 'Team metrics',
-    globalMetrics: 'Global metrics',
+    metricTypes: 'Metric types',
     brandSub: 'Board meetings',
   },
   // A team page's back link, named after the screen it was opened from.
@@ -583,36 +583,29 @@ export const en = {
     preview: 'Amounts to: {{threshold}}',
     reasonLabel: 'Reason',
     recordThreshold: 'Record threshold',
-    // A global metric: one definition from the company-wide catalogue, placed
-    // on this board. Always shown in words beside its symbol.
-    global: 'Global',
-    globalNote:
-      'Its name, unit, direction and thresholds are set in the catalogue, not on this board.',
-    retiredInCatalogue: 'Retired in the catalogue: only an administrator can bring it back.',
     retiredWithProject: 'Retired while its project is inactive: make the project active again.',
     retiredWithProduct: 'Retired while its product is inactive: make the product active again.',
-    editPlacement: 'Edit placement',
-    editPlacementLabel: 'Edit placement: {{name}}',
-    remove: 'Remove from board',
-    removeLabel: 'Remove from board: {{name}}',
-    copy: 'Copy from another board',
-    copyTeamLabel: 'Team',
     chooseTeam: 'Choose a team',
-    copySourceLabel: 'Metric',
     chooseMetric: 'Choose a metric',
-    copyNoMetrics: 'That team’s board has no metrics of its own to copy.',
-    copyNameLabel: 'New name (optional)',
-    copyNameHint:
-      'Leave it empty to keep the name. The copy takes the unit, direction and every threshold version - not the group, the owner or the values.',
-    copySubmit: 'Copy metric',
-    copying: 'Copying…',
-    include: 'Include global metric',
-    includeSourceLabel: 'Global metric',
-    chooseGlobal: 'Choose a global metric',
-    includeNone: 'Every active global metric is already on this board.',
-    includeSubmit: 'Include metric',
-    including: 'Including…',
     retiredOption: '{{name}} (retired)',
+    // A metric linked to a metric type takes its unit, decimals, direction
+    // and thresholds from the type until it is detached.
+    typeLabel: 'Metric type',
+    noType: 'None: define it here',
+    typeHint:
+      'A metric of a type takes its unit, decimals, direction and thresholds from the type. Its name is its own.',
+    typesLoading: 'Loading the metric types…',
+    typesLoadFailed: 'Could not load the metric types.',
+    fromType: 'From the type: {{definition}}',
+    linkedTo: 'Metric type: {{name}}',
+    linkedNote:
+      'Its unit, decimals, direction and thresholds come from the metric type and are changed only there.',
+    detach: 'Detach from type',
+    detachLabel: 'Detach from type: {{name}}',
+    detachHeading: 'Detach “{{name}}” from its type?',
+    detachBody:
+      'The metric will stop following the metric type “{{type}}”. It keeps the type’s thresholds as its own, and from then on its unit, decimals and thresholds are changed on this board. It cannot be linked again.',
+    detaching: 'Detaching…',
     // The board's own groups, and arranging its metrics in them.
     groupsLabel: 'Groups and their metrics',
     ungrouped: 'Ungrouped',
@@ -678,17 +671,17 @@ export const en = {
     derived_weighted_mean_other: 'Weighted mean of {{count}} metrics',
     derived_delta: 'Change since previous meeting of {{source}}',
   },
-  globalMetrics: {
-    heading: 'Global metrics',
+  metricTypes: {
+    heading: 'Metric types',
     intro:
-      'Metrics defined once for the whole organization. A board that includes one sets only its place on the board and its owner; its definition and thresholds are kept here.',
-    loading: 'Loading the global metrics…',
-    loadFailed: 'Could not load the global metrics.',
-    empty: 'No global metrics defined yet.',
-    listLabel: 'Global metrics',
-    add: 'Add global metric',
+      'Standard metrics defined once for the whole organization. A board creates a metric of its own from a type; while it stays linked, its unit, decimals, direction and thresholds are the type’s, kept here.',
+    loading: 'Loading the metric types…',
+    loadFailed: 'Could not load the metric types.',
+    empty: 'No metric types defined yet.',
+    listLabel: 'Metric types',
+    add: 'Add metric type',
     // Colon form, as elsewhere: Polish declines nouns after numerals.
-    boards: 'Boards including it: {{count}}',
+    linkedMetrics: 'Linked metrics: {{count}}',
   },
   pulse: {
     view: 'Pulse check',
@@ -924,8 +917,6 @@ export const en = {
     'metric_value.comment_required': 'A colour set by hand needs a comment.',
     'metric_value.meeting_frozen': 'This meeting can no longer be edited.',
     'metric_value_reason.blank': 'Give a reason for the correction.',
-    'global_metric.read_only':
-      'A global metric’s definition and thresholds are set in the catalogue of global metrics, not on a board.',
     'derivation.source_count':
       'A mean or a sum takes one or more sources; a change since the previous meeting takes exactly one.',
     'derivation_source.not_found': 'This metric is not on the chosen team’s board.',
@@ -939,9 +930,6 @@ export const en = {
     'derivation.source_missing': 'A source has no number for that week.',
     'derivation.previous_missing': 'The source has no number at its team’s previous meeting.',
     'derivation.none': 'This metric is not derived.',
-    'global_metric.already_included': 'This board already includes this global metric.',
-    'metric_copy.source_global':
-      'A global metric cannot be copied. Include it in the board instead.',
     'metric_group_name.blank': 'Enter a group name.',
     'metric_group_name.too_long': 'A group name can be at most 200 characters.',
     'metric_group_name.duplicate': 'This board already has a group with this name.',
@@ -984,8 +972,14 @@ export const en = {
     'metric.project_and_product': 'A metric belongs to a project or to a product, not to both.',
     'derivation.project_metric': 'A project’s metric cannot be derived.',
     'derivation.product_metric': 'A product’s metric cannot be derived.',
-    'metric_copy.source_project': 'A project’s metric cannot be copied to another board.',
-    'metric_copy.source_product': 'A product’s metric cannot be copied to another board.',
+    'metric_type_name.duplicate': 'Another metric type already has this name.',
+    'metric_type.not_found': 'This metric type no longer exists.',
+    'metric_type.retired': 'This metric type is retired. Choose an active one.',
+    'metric_type.in_use':
+      'Metrics are linked to this metric type. Retire it instead of deleting it.',
+    'metric.type_linked':
+      'This metric follows its metric type: its unit, decimals, direction and thresholds are changed on the type, or detach the metric first.',
+    'metric.not_type_linked': 'This metric is not linked to a metric type.',
   },
 } as const;
 

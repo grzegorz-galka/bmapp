@@ -119,7 +119,7 @@ export function boundsOfTarget(
  * the boundaries they amount to are shown for information.
  *
  * The caller owns the request - a board's metric records its versions on the
- * board, a global metric in the catalogue - and passes its state in.
+ * board, a metric type in the catalogue - and passes its state in.
  */
 export function ThresholdDialog({
   metric,

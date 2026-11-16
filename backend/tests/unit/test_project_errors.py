@@ -11,8 +11,6 @@ from app.core.exceptions import (
     DomainError,
     DuplicateProductNameError,
     DuplicateProjectCodeError,
-    MetricCopySourceProductError,
-    MetricCopySourceProjectError,
     MetricProjectAndProductError,
     ProductHasValuesError,
     ProductNotFoundError,
@@ -38,18 +36,6 @@ SOME_ID = uuid.uuid4()
         (MetricProjectAndProductError(), 422, "project_id", "metric.project_and_product"),
         (DerivationProjectMetricError(), 409, "derivation", "derivation.project_metric"),
         (DerivationProductMetricError(), 409, "derivation", "derivation.product_metric"),
-        (
-            MetricCopySourceProjectError(SOME_ID),
-            409,
-            "source_metric_id",
-            "metric_copy.source_project",
-        ),
-        (
-            MetricCopySourceProductError(SOME_ID),
-            409,
-            "source_metric_id",
-            "metric_copy.source_product",
-        ),
     ],
 )
 def test_maps_to_its_status_and_body(

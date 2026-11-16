@@ -41,9 +41,9 @@ def test_a_metric_is_added_to_a_project(client: TestClient) -> None:
         client, team["id"], "Budget consumed", project_id=project["id"], unit="%"
     )
 
-    assert {k: metric[k] for k in ("team_id", "scope", "name", "unit", "direction")} == {
+    assert {k: metric[k] for k in ("team_id", "metric_type", "name", "unit", "direction")} == {
         "team_id": team["id"],
-        "scope": "board",
+        "metric_type": None,
         "name": "Budget consumed",
         "unit": "%",
         "direction": "lower_is_better",

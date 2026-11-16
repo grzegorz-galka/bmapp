@@ -315,8 +315,7 @@ class MeetingHasPulseAnswersError(DomainError):
 class DuplicateMetricNameError(DomainError):
     """Raised when a board already has a metric of that name, ignoring case.
 
-    Its own or an included global one. Reported against `name`, or against
-    whichever field brought the name in - `global_metric_id` when including.
+    Reported against `name`, or against whichever field brought the name in.
     """
 
     status_code = 409
@@ -383,41 +382,76 @@ class MetricHasValuesError(DomainError):
         super().__init__(f"Metric {metric_id} has recorded values; retire it instead.")
 
 
-class GlobalMetricReadOnlyError(DomainError):
-    """Raised when a board changes a global metric's definition or records its threshold.
+class DuplicateMetricTypeNameError(DomainError):
+    """Raised when another metric type has that name, ignoring case."""
 
-    A rule about the metric, not about the person - an administrator is
-    refused too - so 409 rather than `auth.forbidden`: a global metric is
-    changed in the catalogue, never through a board.
+    status_code = 409
+    field = "name"
+    code = "metric_type_name.duplicate"
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"A metric type named {name!r} already exists.")
+
+
+class MetricTypeNotFoundError(DomainError):
+    """Raised when a metric type identifier names no type in the catalogue.
+
+    Reported against `metric_type_id` when a metric is created from it, and
+    against no field when the type is the one in the path.
+    """
+
+    status_code = 404
+    code = "metric_type.not_found"
+
+    def __init__(self, metric_type_id: object, field: str | None = None) -> None:
+        super().__init__(f"There is no metric type with the identifier {metric_type_id}.", field)
+
+
+class MetricTypeRetiredError(DomainError):
+    """Raised when a new metric is linked to a retired metric type."""
+
+    status_code = 409
+    field = "metric_type_id"
+    code = "metric_type.retired"
+
+    def __init__(self, metric_type_id: object) -> None:
+        super().__init__(f"Metric type {metric_type_id} is retired; choose another.")
+
+
+class MetricTypeInUseError(DomainError):
+    """Raised when a metric type some metric is linked to is deleted; retire it instead."""
+
+    status_code = 409
+    code = "metric_type.in_use"
+
+    def __init__(self, metric_type_id: object) -> None:
+        super().__init__(f"Metric type {metric_type_id} has linked metrics; retire it instead.")
+
+
+class MetricTypeLinkedError(DomainError):
+    """Raised when a linked metric's inherited definition or threshold is set through its board.
+
+    A rule about the metric, not the person - an administrator is refused
+    too - so 409 rather than `auth.forbidden`. Detaching the metric from its
+    type comes first. Reported against the offending field, or none for a
+    threshold version.
     """
 
     status_code = 409
-    code = "global_metric.read_only"
+    code = "metric.type_linked"
 
     def __init__(self, field: str | None = None) -> None:
-        super().__init__("A global metric's definition is changed in the catalogue.", field)
+        super().__init__("This metric follows its metric type; detach it first.", field)
 
 
-class GlobalMetricAlreadyIncludedError(DomainError):
-    """Raised when a board includes a global metric it already includes."""
-
-    status_code = 409
-    field = "global_metric_id"
-    code = "global_metric.already_included"
-
-    def __init__(self, metric_id: object) -> None:
-        super().__init__(f"This board already includes the global metric {metric_id}.")
-
-
-class MetricCopySourceGlobalError(DomainError):
-    """Raised when a global metric is copied; a board includes it instead."""
+class MetricNotTypeLinkedError(DomainError):
+    """Raised when a metric that follows no metric type is detached from one."""
 
     status_code = 409
-    field = "source_metric_id"
-    code = "metric_copy.source_global"
+    code = "metric.not_type_linked"
 
     def __init__(self, metric_id: object) -> None:
-        super().__init__(f"Metric {metric_id} is global; include it instead of copying it.")
+        super().__init__(f"Metric {metric_id} is linked to no metric type.")
 
 
 class DuplicateMetricGroupNameError(DomainError):
@@ -903,25 +937,3 @@ class DerivationProductMetricError(DomainError):
 
     def __init__(self) -> None:
         super().__init__("A product's metric is never derived.")
-
-
-class MetricCopySourceProjectError(DomainError):
-    """Raised when a project's metric is copied onto a board; it stays with its project."""
-
-    status_code = 409
-    field = "source_metric_id"
-    code = "metric_copy.source_project"
-
-    def __init__(self, metric_id: object) -> None:
-        super().__init__(f"Metric {metric_id} belongs to a project and cannot be copied.")
-
-
-class MetricCopySourceProductError(DomainError):
-    """Raised when a product's metric is copied onto a board; it stays with its product."""
-
-    status_code = 409
-    field = "source_metric_id"
-    code = "metric_copy.source_product"
-
-    def __init__(self, metric_id: object) -> None:
-        super().__init__(f"Metric {metric_id} belongs to a product and cannot be copied.")

@@ -87,16 +87,40 @@ describe('the route table', () => {
     expect(configuration()).not.toHaveAttribute('aria-current');
   });
 
-  it('shows the global metrics page at its own address, linked from the header', async () => {
-    await renderWithLanguage(<AppRoutes completeSignIn={async () => true} />, 'en', { route: '/' });
+  it('the metric types page is under Configuration', async () => {
+    await renderWithLanguage(
+      <>
+        <AppRoutes completeSignIn={async () => true} />
+        <AddressProbe />
+      </>,
+      'en',
+      { route: '/' },
+    );
     await screen.findByRole('heading', { name: en.dashboard.heroTitle });
 
-    await chooseConfiguration(en.nav.globalMetrics);
+    await chooseConfiguration(en.nav.metricTypes);
 
     expect(
-      await screen.findByRole('heading', { name: en.globalMetrics.heading }),
+      await screen.findByRole('heading', { name: en.metricTypes.heading }),
     ).toBeInTheDocument();
     expect(configuration()).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('address')).toHaveTextContent(/^\/metric-types$/);
+  });
+
+  it('the old address leads to the new page', async () => {
+    await renderWithLanguage(
+      <>
+        <AppRoutes completeSignIn={async () => true} />
+        <AddressProbe />
+      </>,
+      'en',
+      { route: '/global-metrics' },
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: en.metricTypes.heading }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('address')).toHaveTextContent(/^\/metric-types$/);
   });
 
   it('An unknown address falls back to the dashboard', async () => {
@@ -232,9 +256,10 @@ describe('the navigation menu', () => {
     await userEvent.click(configuration());
 
     expect(configuration()).toHaveAttribute('aria-expanded', 'true');
-    for (const name of [en.nav.teams, en.nav.teamMetrics, en.nav.globalMetrics]) {
+    for (const name of [en.nav.teams, en.nav.teamMetrics, en.nav.metricTypes]) {
       expect(within(nav()).getByRole('link', { name })).toBeInTheDocument();
     }
+    expect(within(nav()).queryByRole('link', { name: /global metrics/i })).not.toBeInTheDocument();
 
     await userEvent.click(configuration());
 

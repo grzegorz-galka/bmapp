@@ -56,10 +56,10 @@ test('a leader adds three metrics, one per direction, with thresholds', async ({
   await signInAs(page, leader);
   await page.goto(`/teams/${team.id}/metrics`);
 
-  // The three ways to add a metric, in one row at the top, and no other way round.
-  for (const name of [en.metrics.create, en.metrics.copy, en.metrics.include]) {
-    await expect(page.getByRole('button', { name })).toBeVisible();
-  }
+  // One way to add a metric, at the top: copying and including are gone.
+  await expect(page.getByRole('button', { name: en.metrics.create })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy from another board' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Include global metric' })).toBeHidden();
   await expect(page.getByLabel(en.metrics.nameLabel)).toBeHidden();
   await expect(page.getByRole('link', { name: en.board.meetingsLink, exact: true })).toBeHidden();
 
@@ -139,47 +139,6 @@ test('a leader adds three metrics, one per direction, with thresholds', async ({
   await expect(page.getByRole('switch', { name: 'Hidden on board: Open bugs' })).toBeChecked();
   await expect(row('Open bugs').getByText(en.metrics.hiddenMark, { exact: true })).toBeVisible();
   await expect(row('Revenue').getByText(en.metrics.hiddenMark, { exact: true })).toBeHidden();
-});
-
-test('a leader copies a metric with its threshold from another board', async ({
-  page,
-  request,
-}) => {
-  const suffix = uniqueSuffix();
-  const leader = `e2e.lead.${suffix}@example.com`;
-  const otherLeader = `e2e.other.${suffix}@example.com`;
-  const admin = await apiAs(request, ADMIN_EMAIL);
-  const source = await admin.registerTeam(`E2E Copy source ${suffix}`, otherLeader);
-  const team = await admin.registerTeam(`E2E Copy target ${suffix}`, leader);
-  const leadTime = await admin.addMetric(source.id, {
-    name: 'Lead time',
-    unit: 'd',
-    decimals: 1,
-    direction: 'lower_is_better',
-  });
-  await admin.addThreshold(source.id, leadTime.id, {
-    effective_from: '2026-01-01',
-    reason: 'Plan for the year',
-    target_value: '0',
-    green: '3',
-    amber: '5',
-  });
-
-  await signInAs(page, leader);
-  await page.goto(`/teams/${team.id}/metrics`);
-  await page.getByRole('button', { name: en.metrics.copy }).click();
-  const dialog = page.getByRole('dialog', { name: en.metrics.copy });
-  await dialog
-    .getByLabel(en.metrics.copyTeamLabel)
-    .selectOption({ label: `E2E Copy source ${suffix}` });
-  await dialog.getByLabel(en.metrics.copySourceLabel).selectOption({ label: 'Lead time' });
-  await dialog.getByRole('button', { name: en.metrics.copySubmit }).click();
-  await expect(dialog).toBeHidden();
-
-  const row = page.getByRole('listitem').filter({ hasText: 'Lead time' });
-  await expect(row).toBeVisible();
-  await expect(row).not.toContainText(en.metrics.global);
-  await expect(row).toContainText('Green up to 3.0 d, amber up to 5.0 d');
 });
 
 async function addGroup(page: Page, name: string) {

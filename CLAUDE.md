@@ -45,8 +45,9 @@ board. BMAPP provides that board online and lets a team:
 | Meeting           | team, date and time, the metric values recorded at it                              |
 | Project           | team (exactly one), code (unique company-wide), name, project manager (an employee, by email), start and end date, active or inactive |
 | Product           | team (exactly one), name (unique in the team), product owner (an employee, by email), Jira board link (optional), active or inactive |
-| Metric            | board (none if global), project or product (optional, at most one, of the board's team), name, unit, decimals, direction, derivation (optional: kind and ordered sources), thresholds (many), values (many) |
-| Threshold         | metric, effective from, target value, green and amber tolerances (or boundaries when the target value is 0), reason, who recorded it |
+| Metric type       | name (unique), unit, decimals, direction, thresholds (many), retired or not        |
+| Metric            | board, metric type (optional, set only at creation), project or product (optional, at most one, of the board's team), name, unit, decimals, direction, derivation (optional: kind and ordered sources), thresholds (many, its own once not linked to a type), values (many) |
+| Threshold         | metric or metric type, effective from, target value, green and amber tolerances (or boundaries when the target value is 0), reason, who recorded it |
 | Metric value      | metric, meeting, the number recorded, comment, colour set by hand (optional)       |
 | Pulse answer      | meeting, respondent (a member), rating 1–5, what helped, what hurt, what could be better |
 | Problem           | team, summary, reason, solution proposal, responsible member, due date, metric (optional), PDCA stage, meetings raised and closed at |
@@ -66,11 +67,11 @@ Glossary (use these exact terms in code, UI and tests):
 - **Host** — the member who runs one meeting (*prowadzący*). Rotates from meeting to meeting; not the team leader.
 - **Leader deputy** (*zastępca lidera*) — a member who stands in for the team leader: configures the board and schedule and adds and removes ordinary members. A team has any number, never the leader. Only the leader or an administrator appoints, revokes or removes one; who leads stays an administrator's decision. Code `deputy`.
 - **Metric** — a named thing the team measures (e.g. "Open bugs"), with a unit and a fixed **direction**: higher is better, lower is better, or within a band. Teams track metrics directly. A metric with values is **retired**, never deleted. A board may mark a metric **hidden on the board**: it still takes values and counts as owed, but the board shows no tile for it.
-- **Global metric** (*wskaźnik globalny*) — a metric defined once by an administrator in the company-wide catalogue at `/global-metrics`, with its thresholds, and **included** in any number of boards. A board sets only its placement (group, position, owner, hidden) and may remove or retire it there; its definition and thresholds are read-only on the board. Each team still records its own values for it. A board's own metric can be **copied** onto another board with its thresholds; the copy is independent.
+- **Metric type** (*Typ wskaźnika*) — a standard definition kept once by an administrator in the company-wide catalogue at `/metric-types`: a name, unit, decimals, direction and threshold history, with no owner, group or derivation. A board's metric may be **linked** to a type when it is created: it then takes the type's unit, decimals and direction and is judged by the type's thresholds, so a threshold recorded for the type takes effect on every linked metric. Its name starts as the type's and stays its own. Whoever configures the board may **detach** it (*Odłącz od typu*): the type's threshold history is copied onto it and it becomes an ordinary metric, never linked again. A retired type is no longer offered; its linked metrics carry on. A type is deleted only while nothing links to it. It replaced the *global metric*, a metric shared by many boards, in `replace-global-metrics-with-metric-types`, which also removed copying a metric between boards; do not bring either back.
 - **Threshold** (*próg*) — one version of what green and amber mean for a metric, from an effective date on, with a reason. Versions are append-only and may be back-dated; a value is judged against the version in force on its meeting's date. A version carries a **target value** and green and amber **tolerances** (*tolerancja*) in per cent of it; only the worse side counts (falling short, going over, or either way for a band). A target value of 0 takes absolute boundaries instead. Versions recorded before target values existed have none and are read as boundaries. `bounds_of` resolves a version into boundaries; `status_of` judges against them.
 - **Target value** (*wartość docelowa*) — the number a metric aims at from a threshold version's effective date, e.g. 72.3 for utilisation. Code `target_value`. Not a **Target**.
-- **Derived metric** (*wskaźnik wyliczany*) — a board's own metric whose number "Derive" in the recording view works out from other metrics in the same ISO week, on the same team or others: a `mean`, a `sum`, a `weighted_mean` (each source with a weight above 0, the weights need not add up to 1), or a `delta` (the change since the source team's previous meeting, never reaching further back). The result is saved as an ordinary value of the meeting, a snapshot; it is never computed when read. Global metrics are never derived but may be sources.
-- **Project** (*Projekt*) — a piece of work a team follows at its board meetings: a code unique company-wide ("PRJ-042"), a name, a **project manager**, a start and an end date, and a status, **active** or **inactive**, set by hand only; the end date is information, and an active project past it is flagged, never closed. It belongs to exactly one team, whose leader, deputies and administrators manage it. A project's metric is a board's own metric of that team that belongs to the project: its name is unique within the project, it is labelled "PRJ-042 · Budget consumed" among the board's other metrics, it is added hidden on the board, it is **never derived** (though it may be a source) and never copied, and it is **retired** while its project is inactive. Deleted only while none of its metrics has a value.
+- **Derived metric** (*wskaźnik wyliczany*) — a board's own metric whose number "Derive" in the recording view works out from other metrics in the same ISO week, on the same team or others: a `mean`, a `sum`, a `weighted_mean` (each source with a weight above 0, the weights need not add up to 1), or a `delta` (the change since the source team's previous meeting, never reaching further back). The result is saved as an ordinary value of the meeting, a snapshot; it is never computed when read. A metric linked to a type may be derived and may be a source.
+- **Project** (*Projekt*) — a piece of work a team follows at its board meetings: a code unique company-wide ("PRJ-042"), a name, a **project manager**, a start and an end date, and a status, **active** or **inactive**, set by hand only; the end date is information, and an active project past it is flagged, never closed. It belongs to exactly one team, whose leader, deputies and administrators manage it. A project's metric is a board's own metric of that team that belongs to the project: its name is unique within the project, it is labelled "PRJ-042 · Budget consumed" among the board's other metrics, it is added hidden on the board, it is **never derived** (though it may be a source), and it is **retired** while its project is inactive. Deleted only while none of its metrics has a value.
 - **Product** (*Produkt*) — something a team looks after: a name unique within the team, a **product owner**, an optional link to its Jira board (only followed, never read), and an active or inactive status set by hand. Its metrics follow the project's rules, labelled with the product's name ("Customer portal · NPS").
 - **Project manager** (*Kierownik projektu*) / **Product owner** (*Właściciel produktu*) — the employee named by email as managing a project or owning a product. Recorded as an employee on being named, but need not be a team member, and being named gives no permission. Owns a new metric of it by default when a member of the team.
 - **Metric value** — one number, recorded at one meeting, for one metric. Its date is the meeting's date; it has none of its own. It may carry a comment and a **colour set by hand**, which needs the comment.
@@ -225,10 +226,10 @@ the dashboard at `/`, and the interface has a dark and a light theme with dark t
 default. The header names what a person does - Dashboard, My teams (`/my-teams`),
 My meetings (`/my-meetings`), My pulse check (`/my-pulse`) - and groups the set-up
 pages under a Configuration disclosure: Teams (`/teams`), Team metrics
-(`/team-metrics`, a chooser into `/teams/:teamId/metrics`) and Global metrics.
+(`/team-metrics`, a chooser into `/teams/:teamId/metrics`) and Metric types.
 The personal pages read the dashboard summary and the per-team endpoints; there
-is no `/me/*` API. Forms that are rarely needed (creating, copying or including
-a metric, adding a global metric) open in `components/Modal.tsx`, a native
+is no `/me/*` API. Forms that are rarely needed (creating a metric, adding a
+metric type) open in `components/Modal.tsx`, a native
 `<dialog>` in the top layer, which every new dialog should reuse. Two add forms
 are deliberately in the page instead: registering a team is a section of the
 teams page opened by "Register team", and adding a member is an always-visible
@@ -305,12 +306,21 @@ naming the target, the threshold definition in a tooltip over it on hover and
 focus, and two change indicators: since the previous meeting and since four
 meetings earlier, counted in meetings, not weeks.
 
-Global metrics and copying are implemented too: administrators keep the
-catalogue of global metrics at `/global-metrics`, and a leader includes them in
-a board or copies another board's metric from the settings page. A metric's
-position, group, owner and retirement on a board live on its placement
-(`board_metrics`), not on the metric, so one global metric can sit on many
-boards; `metrics.team_id` is null for a global one.
+`metric-types` is implemented: administrators keep the catalogue of metric
+types at `/metric-types` (`metric_types`; `/global-metrics` redirects there),
+and a leader creates a metric linked to one from "Create new metric". Every
+metric belongs to one board (`metrics.team_id` is never null) with one
+placement (`board_metrics`) holding its position, group, owner, hiding and
+retirement. A linked metric has `metrics.metric_type_id`; a composite foreign
+key onto the type's unit, decimals and direction keeps them equal and carries
+a change of the type's unit or decimals to it. A threshold version belongs to
+a metric or a type (`metric_thresholds.metric_type_id`), and
+`versions_by_metric` and `threshold_history` hand a linked metric its type's
+versions, so no other reader knows about types. While linked, its unit,
+decimals and thresholds are refused with `metric.type_linked`;
+`DELETE /teams/:teamId/metrics/:metricId/type` detaches it, copying the type's
+versions onto it. Migration `0015` turned each global metric into a type and
+each board that included it into the owner of a linked metric of its own.
 
 Metric groups are implemented: a board has groups of its own (`metric_groups`),
 named, ordered and unique on the board regardless of case, possibly empty. A
@@ -336,7 +346,7 @@ file, verified against every recorded value's status (see README).
 settings page, and the recording view's "Derive" fills and saves its number
 from `GET …/meetings/:meetingId/metrics/:metricId/derivation`, naming each
 missing source instead when one has no number that week. A metric that is a
-source cannot be deleted, nor an included global source removed. The metric
+source cannot be deleted. The metric
 detail of a derived metric has a collapsed "Sources" section that derives the
 shown meeting's number again, recording nothing, and says when it no longer
 matches the recorded one. The recording view lists the metrics under their
@@ -385,7 +395,7 @@ list (not from the board: they belong to the team), with a page each at
 `/teams/:teamId/products/:productId` that shows the metrics by their bare names
 with latest value and trend. A project's or product's metric is a board's own
 metric with `metrics.project_id` or `product_id` (a composite foreign key keeps
-it on the same team); it arrives hidden, is never derived or copied, and is
+it on the same team); it arrives hidden, is never derived, and is
 labelled everywhere else by `metricLabel()` ("PRJ-042 · Budget consumed").
 **Inactive means retired**: whether a placement is active is decided by one SQL
 predicate, `active_placement()` in `app/services/metrics.py`, and its Python
@@ -512,7 +522,7 @@ backend and meaningful coverage of every user-facing flow on the frontend.
 - **GUI tests** (Playwright) for the main flows: the dashboard and its actions
   (prepare data, fill the pulse check, reach an assigned item's list), view
   board, record a meeting's metric values, add/close problem, add/complete task,
-  configure metrics (copy one, include a global one), define global metrics,
+  configure metrics (create one linked to a type, detach it), define metric types,
   answer and review the pulse check, view archive.
 - **BDD tests** (pytest-bdd) only for business rules worth stating in plain
   language, e.g. the status of a metric value against its threshold

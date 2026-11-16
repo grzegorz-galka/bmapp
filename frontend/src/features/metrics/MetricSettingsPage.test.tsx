@@ -14,7 +14,7 @@ import { en } from '../../i18n/en';
 import { pl } from '../../i18n/pl';
 import type { Language } from '../../i18n/languages';
 import type { Derivation, Metric, MetricGroup, MetricLayout, Threshold } from '../../api/metrics';
-import type { GlobalMetric } from '../../api/globalMetrics';
+import type { MetricType } from '../../api/metricTypes';
 import type { Team, TeamDetail } from '../../api/teams';
 import controls from '../../styles/controls.module.css';
 
@@ -76,7 +76,7 @@ function metric(overrides: Partial<Metric> = {}): Metric {
   return {
     id: 'metric-revenue',
     team_id: TEAM_ID,
-    scope: 'board',
+    metric_type: null,
     name: 'Revenue',
     unit: 'mln zł',
     decimals: 1,
@@ -85,7 +85,6 @@ function metric(overrides: Partial<Metric> = {}): Metric {
     position: 0,
     owner: null,
     retired: false,
-    retired_in_catalogue: false,
     hidden: false,
     derivation: null,
     project: null,
@@ -103,6 +102,37 @@ function errorResponse(status: number, field: string | null, code: string) {
   return jsonResponse({ errors: [{ field, code, message: 'developer text' }] }, status);
 }
 
+/** The catalogue of metric types: Availability and Uptime active, Security findings retired. */
+function metricType(overrides: Partial<MetricType> = {}): MetricType {
+  return {
+    id: 'type-availability',
+    name: 'Availability',
+    unit: '%',
+    decimals: 2,
+    direction: 'higher_is_better',
+    retired: false,
+    threshold: {
+      ...THRESHOLD,
+      id: 'th-type',
+      metric_id: 'type-availability',
+      target_value: '100',
+      green_pct: '5',
+      amber_pct: '10',
+      green_lo: '95',
+      amber_lo: '90',
+      reason: 'Company SLA',
+    },
+    linked_metrics: 1,
+    ...overrides,
+  };
+}
+
+const TYPES: MetricType[] = [
+  metricType(),
+  metricType({ id: 'type-security', name: 'Security findings', retired: true }),
+  metricType({ id: 'type-uptime', name: 'Uptime', threshold: null, linked_metrics: 0 }),
+];
+
 const fetchMock = vi.fn();
 let metrics: Metric[];
 let groups: MetricGroup[];
@@ -116,6 +146,7 @@ function serve(write: (url: string, init: RequestInit) => Response | undefined =
     }
     if (url.endsWith('/thresholds')) return Promise.resolve(jsonResponse([THRESHOLD]));
     if (url.endsWith('/metric-groups')) return Promise.resolve(jsonResponse(groups));
+    if (url.endsWith('/metric-types')) return Promise.resolve(jsonResponse(TYPES));
     if (url.endsWith('/metrics')) return Promise.resolve(jsonResponse(metrics));
     return Promise.resolve(jsonResponse(TEAM));
   });
@@ -185,17 +216,16 @@ describe('the metric settings page', () => {
     expect(screen.getByRole('button', { name: pl.metrics.create })).toBeInTheDocument();
   });
 
-  it('The three ways to add a metric are offered at the top', async () => {
+  it('the way to add a metric is offered at the top', async () => {
+    // Scenario: The way to add a metric is offered at the top.
     await renderSettings();
 
     const create = screen.getByRole('button', { name: en.metrics.create });
-    const copy = screen.getByRole('button', { name: en.metrics.copy });
-    const include = screen.getByRole('button', { name: en.metrics.include });
     const addGroup = screen.getByRole('button', { name: en.metrics.addGroup });
-    // One row, in this order, above the metrics, a new group last.
-    expect(create.parentElement).toBe(copy.parentElement);
-    expect(copy.parentElement).toBe(include.parentElement);
-    expect([...create.parentElement!.children]).toEqual([create, copy, include, addGroup]);
+    // One row above the metrics: creating a metric, then a new group. Nothing is
+    // copied or included any more.
+    expect([...create.parentElement!.children]).toEqual([create, addGroup]);
+    expect(screen.queryByRole('button', { name: /copy|include/i })).not.toBeInTheDocument();
     const list = screen.getByRole('list', { name: 'Finance' });
     expect(create.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByLabelText(en.metrics.nameLabel)).not.toBeInTheDocument();
@@ -624,10 +654,14 @@ describe('the metric settings page', () => {
     expect(entry).not.toHaveTextContent(LEADER);
   });
 
-  it('shows a member the metrics and thresholds without controls to change them', async () => {
+  it('a member records values but does not configure metrics', async () => {
+    // Scenario: A member records values but does not configure metrics - the settings half.
+    metrics = [metric(), LINKED];
     await renderSettings('en', { email: MEMBER });
 
-    expect(screen.getByRole('listitem')).toHaveTextContent('Green from 95.0');
+    const [revenue, availability] = screen.getAllByRole('listitem');
+    expect(revenue).toHaveTextContent('Green from 95.0');
+    expect(availability).toHaveTextContent('Metric type: Availability');
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
     for (const name of [
       en.metrics.create,
@@ -635,6 +669,7 @@ describe('the metric settings page', () => {
       /^Retire:/,
       /^Delete:/,
       /^Change threshold:/,
+      /^Detach from type:/,
     ]) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     }
@@ -644,8 +679,6 @@ describe('the metric settings page', () => {
     await renderSettings('en', { email: DEPUTY });
 
     expect(screen.getByRole('button', { name: en.metrics.create })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: en.metrics.copy })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: en.metrics.include })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit: Revenue' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change threshold: Revenue' })).toBeInTheDocument();
   });
@@ -659,9 +692,10 @@ describe('the metric settings page', () => {
 });
 
 /*
- * Bringing a metric in from elsewhere, and how an included global metric
- * reads. Scenarios from specs/metrics ("Copy a metric from another board"),
- * specs/global-metrics and specs/authorization.
+ * Metrics linked to a metric type: creating one from a type, how a linked
+ * metric reads, and detaching it. Scenarios from specs/metric-types ("The
+ * settings page shows and detaches a linked metric", "The create dialog offers
+ * a type") and specs/authorization.
  */
 
 const OTHER_TEAM = 'team-2';
@@ -683,59 +717,17 @@ const TEAMS: Team[] = [
   },
 ];
 
-const OTHER_METRICS: Metric[] = [
-  metric({ id: 'metric-open-bugs', team_id: OTHER_TEAM, name: 'Open bugs' }),
-  metric({ id: 'metric-old-sales', team_id: OTHER_TEAM, name: 'Old sales', retired: true }),
-  metric({ id: 'gm-availability', team_id: OTHER_TEAM, name: 'Availability', scope: 'global' }),
-];
-
-function globalMetric(overrides: Partial<GlobalMetric> = {}): GlobalMetric {
-  return {
-    id: 'gm-availability',
-    scope: 'global',
-    name: 'Availability',
-    unit: '%',
-    decimals: 2,
-    direction: 'higher_is_better',
-    retired: false,
-    threshold: null,
-    boards: 1,
-    ...overrides,
-  };
-}
-
-const CATALOGUE: GlobalMetric[] = [
-  globalMetric(),
-  globalMetric({ id: 'gm-security', name: 'Security findings', retired: true }),
-  globalMetric({ id: 'gm-uptime', name: 'Uptime' }),
-];
-
-/** This board's metrics: its own Revenue, and the global Uptime it includes. */
-const UPTIME = metric({
-  id: 'gm-uptime',
-  name: 'Uptime',
+/** This board's metric linked to the type Availability, judged by the type's threshold. */
+const LINKED = metric({
+  id: 'metric-availability',
+  name: 'Availability',
   unit: '%',
   decimals: 2,
-  scope: 'global',
+  metric_type: { id: 'type-availability', name: 'Availability' },
   group: OPERATIONS,
   position: 0,
+  threshold: metricType().threshold,
 });
-
-/** As `serve`, and also the team list, another team's metrics and the catalogue. */
-function serveElsewhere(write?: (url: string, init: RequestInit) => Response | undefined) {
-  serve(write);
-  const base = fetchMock.getMockImplementation()!;
-  fetchMock.mockImplementation((url: string, init: RequestInit = {}) => {
-    if ((init.method ?? 'GET') === 'GET') {
-      if (url.endsWith('/global-metrics')) return Promise.resolve(jsonResponse(CATALOGUE));
-      if (url.endsWith('/api/teams')) return Promise.resolve(jsonResponse(TEAMS));
-      if (url.endsWith(`/teams/${OTHER_TEAM}/metrics`)) {
-        return Promise.resolve(jsonResponse(OTHER_METRICS));
-      }
-    }
-    return base(url, init) as Promise<Response>;
-  });
-}
 
 function optionNames(select: HTMLElement): string[] {
   return within(select)
@@ -743,381 +735,271 @@ function optionNames(select: HTMLElement): string[] {
     .map((option) => option.textContent ?? '');
 }
 
-async function openCopy(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: en.metrics.copy }));
-  const dialog = screen.getByRole('dialog', { name: en.metrics.copy });
-  await user.selectOptions(within(dialog).getByLabelText(en.metrics.copyTeamLabel), OTHER_TEAM);
-  const source = within(dialog).getByLabelText(en.metrics.copySourceLabel);
-  await within(source).findByRole('option', { name: 'Open bugs' });
-  return { dialog, source };
+async function openCreate(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: en.metrics.create }));
+  const dialog = screen.getByRole('dialog', { name: en.metrics.create });
+  const type = within(dialog).getByLabelText(en.metrics.typeLabel);
+  await within(type).findByRole('option', { name: 'Availability' });
+  return { dialog: within(dialog), type };
 }
 
-async function openInclude(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: en.metrics.include }));
-  const dialog = screen.getByRole('dialog', { name: en.metrics.include });
-  const source = await within(dialog).findByLabelText(en.metrics.includeSourceLabel);
-  return { dialog, source };
-}
-
-describe('copying a metric from another board', () => {
-  beforeEach(() => serveElsewhere());
-
-  it('copies a metric with its thresholds, sending its source and that it is shown', async () => {
-    // Scenario: A metric is copied with its thresholds - the server copies
-    // the definition and every version; the page names only the source.
-    const user = userEvent.setup();
-    await renderSettings();
-
-    const { dialog, source } = await openCopy(user);
-    expect(optionNames(within(dialog).getByLabelText(en.metrics.copyTeamLabel))).toEqual([
-      en.metrics.chooseTeam,
-      'Sales',
-    ]);
-    await user.selectOptions(source, 'metric-open-bugs');
-    await user.click(within(dialog).getByRole('button', { name: en.metrics.copySubmit }));
-
-    expect(writes()[0]?.[0]).toBe(`/api/teams/${TEAM_ID}/metrics/copies`);
-    expect(lastBody()).toEqual({ source_metric_id: 'metric-open-bugs', hidden: false });
-  });
-
-  it('copies a metric under a new name', async () => {
-    // Scenario: A copy under a new name.
-    const user = userEvent.setup();
-    await renderSettings();
-
-    const { dialog, source } = await openCopy(user);
-    await user.selectOptions(source, 'metric-open-bugs');
-    await user.type(within(dialog).getByLabelText(en.metrics.copyNameLabel), 'Revenue (Poland)');
-    await user.click(within(dialog).getByRole('button', { name: en.metrics.copySubmit }));
-
-    expect(lastBody()).toEqual({
-      source_metric_id: 'metric-open-bugs',
-      name: 'Revenue (Poland)',
-      hidden: false,
+describe('creating a metric from a metric type', () => {
+  it('a metric is created from a type in the dialog', async () => {
+    // Scenario: A metric is created from a type in the dialog.
+    serve((url) => {
+      if (url !== `/api/teams/${TEAM_ID}/metrics`) return undefined;
+      metrics = [...metrics, LINKED];
+      return jsonResponse(LINKED, 201);
     });
-  });
-
-  it('copies a metric into a group of this board', async () => {
     const user = userEvent.setup();
     await renderSettings();
 
-    const { dialog, source } = await openCopy(user);
-    await user.selectOptions(source, 'metric-open-bugs');
-    await user.selectOptions(within(dialog).getByLabelText(en.metrics.groupLabel), 'Operations');
-    await user.click(within(dialog).getByRole('button', { name: en.metrics.copySubmit }));
+    const { dialog, type } = await openCreate(user);
+    await user.selectOptions(type, 'type-availability');
+    // The name is the type's and stays editable; what the type defines is shown, not asked.
+    expect(dialog.getByLabelText(en.metrics.nameLabel)).toHaveValue('Availability');
+    for (const label of [
+      en.metrics.unitLabel,
+      en.metrics.decimalsLabel,
+      en.metrics.directionLabel,
+    ]) {
+      expect(dialog.queryByLabelText(label)).not.toBeInTheDocument();
+    }
+    const summary = dialog.getByText(/^From the type:/).textContent?.replace(/\u00a0/g, ' ');
+    expect(summary).toBe(
+      `From the type: ${en.direction.higher_is_better} · % · Decimals: 2 · Target value 100.00 % · green −5% · amber −10%`,
+    );
+    await user.selectOptions(dialog.getByLabelText(en.metrics.groupLabel), 'Operations');
+    await user.click(dialog.getByRole('button', { name: en.metrics.add }));
 
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(writes()[0]?.[0]).toBe(`/api/teams/${TEAM_ID}/metrics`);
     expect(lastBody()).toEqual({
-      source_metric_id: 'metric-open-bugs',
+      metric_type_id: 'type-availability',
+      name: 'Availability',
       group_id: OPERATIONS.id,
+      owner_employee_id: null,
       hidden: false,
+    });
+    expect(await screen.findByText(/Metric type: Availability/)).toBeInTheDocument();
+  });
+
+  it('creates a linked metric under its own name', async () => {
+    // Scenario: A linked metric under its own name.
+    const user = userEvent.setup();
+    await renderSettings();
+
+    const { dialog, type } = await openCreate(user);
+    await user.selectOptions(type, 'type-availability');
+    const name = dialog.getByLabelText(en.metrics.nameLabel);
+    await user.clear(name);
+    await user.type(name, 'Availability (prod)');
+    await user.click(dialog.getByRole('button', { name: en.metrics.add }));
+
+    expect(lastBody()).toMatchObject({
+      metric_type_id: 'type-availability',
+      name: 'Availability (prod)',
     });
   });
 
-  it('copies a metric hidden on this board', async () => {
-    // Scenario: A metric is copied or included hidden.
+  it('retired types are not offered', async () => {
+    // Scenario: Retired types are not offered.
     const user = userEvent.setup();
     await renderSettings();
 
-    const { dialog, source } = await openCopy(user);
-    await user.selectOptions(source, 'metric-open-bugs');
-    const hidden = within(dialog).getByRole('switch', { name: en.metrics.hidden });
-    expect(hidden).not.toBeChecked();
-    await user.click(hidden);
-    await user.click(within(dialog).getByRole('button', { name: en.metrics.copySubmit }));
+    const { type } = await openCreate(user);
 
-    expect(lastBody()).toEqual({ source_metric_id: 'metric-open-bugs', hidden: true });
+    expect(optionNames(type)).toEqual([en.metrics.noType, 'Availability', 'Uptime']);
   });
 
-  it('offers only the other board’s own metrics, retired ones marked', async () => {
+  it('defines the metric itself again when the type is cleared', async () => {
     const user = userEvent.setup();
     await renderSettings();
 
-    const { source } = await openCopy(user);
-
-    expect(optionNames(source)).toEqual([
-      en.metrics.chooseMetric,
-      'Open bugs',
-      'Old sales (retired)',
-    ]);
-  });
-
-  it('shows a taken copied name against the name field', async () => {
-    // Scenario: The copied name is taken.
-    serveElsewhere(() => errorResponse(409, 'name', 'metric_name.duplicate'));
-    const user = userEvent.setup();
-    await renderSettings();
-
-    const { dialog, source } = await openCopy(user);
-    await user.selectOptions(source, 'metric-open-bugs');
-    await user.click(within(dialog).getByRole('button', { name: en.metrics.copySubmit }));
-
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      en.errors['metric_name.duplicate'],
-    );
-    expect(within(dialog).getByLabelText(en.metrics.copyNameLabel)).toHaveAttribute(
-      'aria-invalid',
-      'true',
-    );
-  });
-
-  it('says a global metric is not copied, should one reach the API', async () => {
-    // Scenario: A global metric is not copied.
-    serveElsewhere(() => errorResponse(409, 'source_metric_id', 'metric_copy.source_global'));
-    const user = userEvent.setup();
-    await renderSettings();
-
-    const { dialog, source } = await openCopy(user);
-    expect(optionNames(source)).not.toContain('Availability');
-    await user.selectOptions(source, 'metric-open-bugs');
-    await user.click(within(dialog).getByRole('button', { name: en.metrics.copySubmit }));
-
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      en.errors['metric_copy.source_global'],
-    );
-  });
-});
-
-describe('including a global metric', () => {
-  beforeEach(() => {
-    metrics = [metric(), UPTIME];
-    serveElsewhere();
-  });
-
-  it('includes an active global metric with its placement on the board', async () => {
-    // Scenario: A global metric is included.
-    const user = userEvent.setup();
-    await renderSettings();
-
-    const { dialog, source } = await openInclude(user);
-    // Security findings is retired and Uptime is on the board already.
-    expect(optionNames(source)).toEqual([en.metrics.chooseGlobal, 'Availability']);
-    await user.selectOptions(source, 'gm-availability');
-    expect(optionNames(within(dialog).getByLabelText(en.metrics.groupLabel))).toEqual([
-      en.metrics.noGroupOption,
-      'Finance',
-      'Operations',
-    ]);
-    await user.selectOptions(within(dialog).getByLabelText(en.metrics.groupLabel), 'Operations');
-    await user.selectOptions(within(dialog).getByLabelText(en.metrics.ownerLabel), 'emp-bartek');
-    await user.click(within(dialog).getByRole('button', { name: en.metrics.includeSubmit }));
-
-    expect(writes()[0]?.[0]).toBe(`/api/teams/${TEAM_ID}/metrics/inclusions`);
-    expect(lastBody()).toEqual({
-      global_metric_id: 'gm-availability',
-      group_id: OPERATIONS.id,
-      owner_employee_id: 'emp-bartek',
-      hidden: false,
-    });
-  });
-
-  it('includes a global metric hidden on this board', async () => {
-    // Scenario: A metric is copied or included hidden.
-    const user = userEvent.setup();
-    await renderSettings();
-
-    const { dialog, source } = await openInclude(user);
-    await user.selectOptions(source, 'gm-availability');
-    const hidden = within(dialog).getByRole('switch', { name: en.metrics.hidden });
-    expect(hidden).not.toBeChecked();
-    await user.click(hidden);
-    await user.click(within(dialog).getByRole('button', { name: en.metrics.includeSubmit }));
+    const { dialog, type } = await openCreate(user);
+    await user.selectOptions(type, 'type-availability');
+    await user.selectOptions(type, '');
+    await user.type(dialog.getByLabelText(en.metrics.unitLabel), '%');
+    await user.click(dialog.getByRole('button', { name: en.metrics.add }));
 
     expect(lastBody()).toEqual({
-      global_metric_id: 'gm-availability',
+      name: 'Availability',
+      unit: '%',
+      decimals: 0,
+      direction: 'higher_is_better',
       group_id: null,
       owner_employee_id: null,
-      hidden: true,
+      hidden: false,
     });
   });
 
-  it('says a global metric is already included, should that reach the API', async () => {
-    // Scenario: Included twice.
-    serveElsewhere(() => errorResponse(409, 'global_metric_id', 'global_metric.already_included'));
+  it('shows a refused type against the type choice, keeping the dialog open', async () => {
+    serve(() => errorResponse(409, 'metric_type_id', 'metric_type.retired'));
     const user = userEvent.setup();
     await renderSettings();
 
-    const { dialog, source } = await openInclude(user);
-    await user.selectOptions(source, 'gm-availability');
-    await user.click(within(dialog).getByRole('button', { name: en.metrics.includeSubmit }));
+    const { dialog, type } = await openCreate(user);
+    await user.selectOptions(type, 'type-availability');
+    await user.click(dialog.getByRole('button', { name: en.metrics.add }));
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      en.errors['global_metric.already_included'],
-    );
-  });
-
-  it('shows a name clash with the board’s own metric against the chosen metric', async () => {
-    // Scenario: Its name is taken on the board.
-    serveElsewhere(() => errorResponse(409, 'global_metric_id', 'metric_name.duplicate'));
-    const user = userEvent.setup();
-    await renderSettings();
-
-    const { dialog, source } = await openInclude(user);
-    await user.selectOptions(source, 'gm-availability');
-    await user.click(within(dialog).getByRole('button', { name: en.metrics.includeSubmit }));
-
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      en.errors['metric_name.duplicate'],
-    );
-    expect(source).toHaveAttribute('aria-invalid', 'true');
-  });
-
-  it('says so when every active global metric is on the board already', async () => {
-    metrics = [metric(), UPTIME, metric({ id: 'gm-availability', scope: 'global' })];
-    const user = userEvent.setup();
-    await renderSettings();
-
-    await user.click(screen.getByRole('button', { name: en.metrics.include }));
-
-    expect(await screen.findByText(en.metrics.includeNone)).toBeInTheDocument();
+    expect(await dialog.findByRole('alert')).toHaveTextContent(en.errors['metric_type.retired']);
+    expect(type).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('dialog', { name: en.metrics.create })).toBeInTheDocument();
   });
 });
 
-describe('an included global metric on the settings page', () => {
+describe('a linked metric on the settings page', () => {
   beforeEach(() => {
-    metrics = [metric(), UPTIME];
-    serveElsewhere();
+    metrics = [metric(), LINKED];
   });
 
-  function uptimeRow() {
+  function linkedRow() {
     return screen.getAllByRole('listitem')[1]!;
   }
 
-  it('shows a global metric read-only, offering its placement only', async () => {
-    // Scenario: The settings page shows a global metric read-only.
+  it('a linked metric is read-only where it inherits', async () => {
+    // Scenario: A linked metric is read-only where it inherits.
     const user = userEvent.setup();
     await renderSettings();
 
-    const row = uptimeRow();
-    expect(within(row).getByText(en.metrics.global)).toBeInTheDocument();
-    expect(row).toHaveTextContent(en.metrics.globalNote);
-    expect(within(row).getByRole('link', { name: en.nav.globalMetrics })).toHaveAttribute(
+    const row = linkedRow();
+    expect(row).toHaveTextContent('Metric type: Availability');
+    expect(row).toHaveTextContent(en.metrics.linkedNote);
+    expect(within(row).getByRole('link', { name: en.nav.metricTypes })).toHaveAttribute(
       'href',
-      '/global-metrics',
+      '/metric-types',
     );
     expect(row).toHaveTextContent(`${en.direction.higher_is_better} · % · Decimals: 2`);
     expect(
-      within(row).queryByRole('button', { name: 'Change threshold: Uptime' }),
+      within(row).queryByRole('button', { name: 'Change threshold: Availability' }),
     ).not.toBeInTheDocument();
-    expect(within(row).queryByRole('button', { name: 'Edit: Uptime' })).not.toBeInTheDocument();
+    expect(within(row).getByRole('switch', { name: /Availability/ })).toBeEnabled();
 
-    await user.click(within(row).getByRole('button', { name: 'Edit placement: Uptime' }));
+    await user.click(within(row).getByRole('button', { name: 'Edit: Availability' }));
     for (const label of [
-      en.metrics.nameLabel,
       en.metrics.unitLabel,
       en.metrics.decimalsLabel,
       en.metrics.directionLabel,
     ]) {
       expect(within(row).queryByLabelText(label)).not.toBeInTheDocument();
     }
-    expect(within(row).queryByLabelText(en.metrics.groupLabel)).not.toBeInTheDocument();
+    expect(within(row).getByText(/^From the type:/)).toBeInTheDocument();
+    const name = within(row).getByLabelText(en.metrics.nameLabel);
+    await user.clear(name);
+    await user.type(name, 'Availability (prod)');
     await user.selectOptions(within(row).getByLabelText(en.metrics.ownerLabel), 'emp-bartek');
     await user.click(within(row).getByRole('button', { name: en.metrics.save }));
 
     const [url, init] = writes()[0] ?? [];
-    expect([url, init?.method]).toEqual([`/api/teams/${TEAM_ID}/metrics/gm-uptime`, 'PATCH']);
-    expect(lastBody()).toEqual({ owner_employee_id: 'emp-bartek' });
+    expect([url, init?.method]).toEqual([
+      `/api/teams/${TEAM_ID}/metrics/metric-availability`,
+      'PATCH',
+    ]);
+    // The unit and decimals are the type's: they are never sent.
+    expect(lastBody()).toEqual({ name: 'Availability (prod)', owner_employee_id: 'emp-bartek' });
   });
 
-  it('offers no bring-back for a global metric retired in the catalogue', async () => {
-    metrics = [
-      metric(),
-      { ...UPTIME, retired: true, retired_in_catalogue: true },
-      metric({
-        id: 'gm-on-board',
-        name: 'Latency',
-        scope: 'global',
-        retired: true,
-        group: OPERATIONS,
-        position: 1,
-      }),
-    ];
-    await renderSettings();
-
-    const [, retiredInCatalogue, retiredHere] = screen.getAllByRole('listitem');
-    expect(retiredInCatalogue).toHaveTextContent(en.metrics.retiredInCatalogue);
-    expect(
-      within(retiredInCatalogue!).queryByRole('button', { name: 'Bring back: Uptime' }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(retiredHere!).getByRole('button', { name: 'Bring back: Latency' }),
-    ).toBeInTheDocument();
-  });
-
-  it('shows a global metric’s threshold history from the board, without a way to add one', async () => {
+  it('shows a linked metric’s threshold history, as the type keeps it', async () => {
     const user = userEvent.setup();
     await renderSettings();
 
     await user.click(
-      within(uptimeRow()).getByRole('button', { name: 'Threshold history: Uptime' }),
+      within(linkedRow()).getByRole('button', { name: 'Threshold history: Availability' }),
     );
 
-    expect(await within(uptimeRow()).findByText(/Plan for Q4/)).toBeInTheDocument();
+    expect(await within(linkedRow()).findByText(/Plan for Q4/)).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
-      `/api/teams/${TEAM_ID}/metrics/gm-uptime/thresholds`,
+      `/api/teams/${TEAM_ID}/metrics/metric-availability/thresholds`,
       expect.anything(),
     );
-    expect(
-      within(uptimeRow()).queryByRole('button', { name: 'Change threshold: Uptime' }),
-    ).toBeNull();
   });
 
-  it('retires a global metric on this board, and removes it from the board', async () => {
-    // Scenario: A global metric is retired on one board; removal refused with values.
-    serveElsewhere((_url, init) =>
-      init.method === 'DELETE' ? errorResponse(409, null, 'metric.has_values') : undefined,
-    );
+  it('detaching asks first', async () => {
+    // Scenario: Detaching asks first.
+    serve((_url, init) => {
+      if (init.method !== 'DELETE') return undefined;
+      const detached = { ...LINKED, metric_type: null };
+      metrics = [metric(), detached];
+      return jsonResponse(detached);
+    });
     const user = userEvent.setup();
     await renderSettings();
-
-    await user.click(within(uptimeRow()).getByRole('button', { name: 'Retire: Uptime' }));
-    expect(lastBody()).toEqual({ retired: true });
 
     await user.click(
-      within(uptimeRow()).getByRole('button', { name: 'Remove from board: Uptime' }),
+      within(linkedRow()).getByRole('button', { name: 'Detach from type: Availability' }),
     );
-    const [url, init] = writes().at(-1) ?? [];
-    expect([url, init?.method]).toEqual([`/api/teams/${TEAM_ID}/metrics/gm-uptime`, 'DELETE']);
-    expect(await within(uptimeRow()).findByRole('alert')).toHaveTextContent(
-      en.errors['metric.has_values'],
-    );
+    const dialog = screen.getByRole('dialog', { name: 'Detach “Availability” from its type?' });
+    expect(dialog).toHaveTextContent('will stop following the metric type “Availability”');
+    expect(writes()).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: en.metrics.detach }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const [url, init] = writes()[0] ?? [];
+    expect([url, init?.method]).toEqual([
+      `/api/teams/${TEAM_ID}/metrics/metric-availability/type`,
+      'DELETE',
+    ]);
+    expect(
+      await within(linkedRow()).findByRole('button', { name: 'Change threshold: Availability' }),
+    ).toBeInTheDocument();
+    expect(linkedRow()).not.toHaveTextContent('Metric type:');
+    await user.click(within(linkedRow()).getByRole('button', { name: 'Edit: Availability' }));
+    expect(within(linkedRow()).getByLabelText(en.metrics.unitLabel)).toHaveValue('%');
+    expect(within(linkedRow()).getByLabelText(en.metrics.decimalsLabel)).toHaveValue(2);
   });
 
-  it('says why a definition change was refused, should one reach the API', async () => {
-    serveElsewhere(() => errorResponse(409, null, 'global_metric.read_only'));
+  it('detaching can be cancelled', async () => {
+    // Scenario: Detaching can be cancelled.
     const user = userEvent.setup();
     await renderSettings();
 
-    await user.click(within(uptimeRow()).getByRole('button', { name: 'Edit placement: Uptime' }));
-    await user.click(within(uptimeRow()).getByRole('button', { name: en.metrics.save }));
+    await user.click(
+      within(linkedRow()).getByRole('button', { name: 'Detach from type: Availability' }),
+    );
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: en.metrics.cancel }));
 
-    expect(await within(uptimeRow()).findByRole('alert')).toHaveTextContent(
-      en.errors['global_metric.read_only'],
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(writes()).toEqual([]);
+    expect(linkedRow()).toHaveTextContent('Metric type: Availability');
+  });
+
+  it('says why a detach was refused, keeping the dialog open', async () => {
+    serve(() => errorResponse(409, null, 'metric.not_type_linked'));
+    const user = userEvent.setup();
+    await renderSettings();
+
+    await user.click(
+      within(linkedRow()).getByRole('button', { name: 'Detach from type: Availability' }),
+    );
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: en.metrics.detach }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      en.errors['metric.not_type_linked'],
     );
   });
 
-  it('shows a member no control to copy, include or place a metric', async () => {
-    // Scenario: A member records values but does not configure metrics - the settings half.
-    await renderSettings('en', { email: MEMBER });
+  it('says why an inherited change was refused, should one reach the API', async () => {
+    serve(() => errorResponse(409, 'unit', 'metric.type_linked'));
+    const user = userEvent.setup();
+    await renderSettings();
 
-    expect(within(uptimeRow()).getByText(en.metrics.global)).toBeInTheDocument();
-    for (const name of [
-      en.metrics.copy,
-      en.metrics.include,
-      /^Edit placement:/,
-      /^Remove from board:/,
-      /^Retire:/,
-    ]) {
-      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
-    }
+    await user.click(within(linkedRow()).getByRole('button', { name: 'Edit: Availability' }));
+    await user.click(within(linkedRow()).getByRole('button', { name: en.metrics.save }));
+
+    expect(await within(linkedRow()).findByRole('alert')).toHaveTextContent(
+      en.errors['metric.type_linked'],
+    );
   });
 
   it('reads in Polish', async () => {
     await renderSettings('pl');
 
-    expect(screen.getByRole('button', { name: pl.metrics.copy })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: pl.metrics.include })).toBeInTheDocument();
-    expect(within(uptimeRow()).getByText(pl.metrics.global)).toBeInTheDocument();
-    expect(uptimeRow()).toHaveTextContent(pl.metrics.globalNote);
+    expect(linkedRow()).toHaveTextContent('Typ wskaźnika: Availability');
+    expect(
+      within(linkedRow()).getByRole('button', { name: 'Odłącz od typu: Availability' }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -1513,11 +1395,9 @@ describe('the settings page follows the one button scheme', () => {
     await renderSettings();
 
     expect(screen.getByRole('button', { name: en.metrics.create })).toHaveClass(DEFAULT);
-    for (const name of [en.metrics.copy, en.metrics.include]) {
-      const button = screen.getByRole('button', { name });
-      expect(button).toHaveClass(BUTTON);
-      expect(button).not.toHaveClass(DEFAULT);
-    }
+    const addGroup = screen.getByRole('button', { name: en.metrics.addGroup });
+    expect(addGroup).toHaveClass(BUTTON);
+    expect(addGroup).not.toHaveClass(DEFAULT);
   });
 
   it("A form's submit is the default", async () => {
@@ -1907,15 +1787,15 @@ describe('a metric’s derivation on the settings page', () => {
     );
   });
 
-  it('offers no derivation for an included global metric', async () => {
-    metrics = [UPTIME];
+  it('offers a derivation for a metric linked to a type', async () => {
+    // Scenario: A derived metric linked to a type (specs/derived-metrics).
+    metrics = [LINKED];
     serveDerivation(() => undefined);
     const user = userEvent.setup();
     await renderSettings();
 
-    await user.click(screen.getByRole('button', { name: 'Edit placement: Uptime' }));
-    expect(screen.getByLabelText(en.metrics.ownerLabel)).toBeInTheDocument();
-    expect(screen.queryByLabelText(en.metrics.derivationKindLabel)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit: Availability' }));
+    expect(screen.getByLabelText(en.metrics.derivationKindLabel)).toBeInTheDocument();
   });
 
   /* A weighted mean's weights: the scenarios added by refine-derived-metric-recording. */
@@ -2159,7 +2039,7 @@ describe('a metric’s derivation on the settings page', () => {
 });
 
 /**
- * "A metric's controls on the settings page are in a fixed order" in
+ * "A metric's controls on the settings page come in a fixed order" in
  * specs/metrics: the row's buttons and the move-to select, in document order.
  */
 describe("a metric's controls are in a fixed order", () => {
@@ -2179,7 +2059,7 @@ describe("a metric's controls are in a fixed order", () => {
     metrics = [
       metric({ id: 'm-revenue', name: 'Revenue', group: null, position: 0 }),
       metric({ id: 'm-bugs', name: 'Open bugs', group: null, position: 1 }),
-      { ...UPTIME, group: null, position: 2 },
+      { ...LINKED, group: null, position: 2 },
     ];
   });
 
@@ -2198,14 +2078,15 @@ describe("a metric's controls are in a fixed order", () => {
     ]);
   });
 
-  it('An included global metric offers its controls in order', async () => {
+  it('A linked metric offers its controls in order', async () => {
     await renderSettings();
 
-    expect(controlsOf('Uptime')).toEqual([
-      en.metrics.editPlacement,
+    expect(controlsOf('Availability')).toEqual([
+      en.metrics.edit,
       en.metrics.history,
+      en.metrics.detach,
       en.metrics.retire,
-      en.metrics.remove,
+      en.metrics.delete,
       en.metrics.moveUp,
       'move to',
     ]);
@@ -2214,7 +2095,7 @@ describe("a metric's controls are in a fixed order", () => {
   it('A viewer who may not configure sees the history only', async () => {
     await renderSettings('en', { email: MEMBER });
 
-    for (const name of ['Revenue', 'Open bugs', 'Uptime']) {
+    for (const name of ['Revenue', 'Open bugs', 'Availability']) {
       expect(controlsOf(name)).toEqual([en.metrics.history]);
     }
   });

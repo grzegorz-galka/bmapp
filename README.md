@@ -10,10 +10,10 @@ is real end to end through the UI, the API, a service layer and PostgreSQL:
 register a team and see the registered teams, at `/teams`; each team has a
 members page and a meetings page, where its weekly schedule is set and its
 board meetings are prepared; a metric settings page at `/teams/:teamId/metrics`,
-where its leader defines metrics and their thresholds, copies them from
-another board or includes global metrics; a global metrics page at
-`/global-metrics`, where administrators define metrics shared by every board
-that includes them; and its board at
+where its leader defines metrics and their thresholds, optionally linked to a
+metric type; a metric types page at `/metric-types`, where administrators keep
+the standard definitions and thresholds that linked metrics follow; and its
+board at
 `/teams/:teamId`, where members record each meeting's values and read their
 trends, answer and review the weekly pulse check, and keep the team's
 problems and tasks from raising to the archive. On top of it sits
@@ -50,7 +50,7 @@ docker compose exec backend alembic upgrade head
 
 Then open <http://localhost:5173>. You land on the dashboard. The header leads to
 your teams, meetings and pulse checks, and its Configuration group to the team
-registration page at `/teams`, the team metrics and the global metrics. The header also carries the
+registration page at `/teams`, the team metrics and the metric types. The header also carries the
 English/Polish language toggle, the dark/light theme toggle — dark by default, and
 your choice is remembered — and the account control.
 
@@ -259,6 +259,18 @@ uv run alembic revision --autogenerate -m "describe change"
 uv run alembic upgrade head
 ```
 
+**Back up before upgrading past `0015`.** Migration
+`0015_replace_global_metrics_with_metric_types` turns every global metric into
+a metric type and gives each board that included it a metric of its own,
+linked to the type, moving that team's values onto it. It checks itself and
+rolls back on any mismatch, but its downgrade refuses once metric types exist,
+so the way back is the backup:
+
+```bash
+docker compose exec db pg_dump -U bmapp bmapp > bmapp-before-0015.sql
+docker compose exec backend alembic upgrade head
+```
+
 ## Loading a legacy Boardmeeting board
 
 `backend/scripts/import_legacy_board.py` loads the legacy single-file
@@ -320,7 +332,7 @@ columns (decimals with a dot):
 
 | Column | Meaning |
 |---|---|
-| `team` | the team's name; empty for a global metric |
+| `team` | the team's name; empty for a metric type |
 | `metric` | the metric's name (case does not matter) |
 | `effective_from` | `YYYY-MM-DD` of the version it converts; empty for every version of the metric (a dated row wins) |
 | `target_value` | the twin's target value |

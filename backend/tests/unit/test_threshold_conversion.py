@@ -241,7 +241,7 @@ def test_a_value_before_the_first_version_keeps_no_threshold() -> None:
     assert plan([otif], rows, NOW).changes == []
 
 
-def test_a_global_metric_is_named_with_no_team() -> None:
+def test_a_metric_type_is_named_with_no_team() -> None:
     nps = metric(UP, version(green_lo="30", amber_lo="10"), team=None, name="NPS")
     rows = parse_mapping(mapping(",nps,,30,0,70,,,,,no"))
 
@@ -332,7 +332,7 @@ def test_rows_naming_what_does_not_exist_are_refused() -> None:
     ) == [
         "line 2: no team named 'Nobody'",
         "line 3: no metric named 'OTIF' on team 'CKI-P'",
-        "line 4: no metric named 'OTIF' among the global metrics",
+        "line 4: no metric named 'OTIF' among the metric types",
         "line 5: Zarząd / OTIF has no version from 2026-05-01",
         "line 7: repeats line 6",
     ]

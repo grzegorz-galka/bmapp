@@ -10,9 +10,10 @@ import uuid
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from itertools import pairwise
-from typing import Annotated, Literal
+from typing import Annotated
 
 from pydantic import (
+    AliasChoices,
     BaseModel,
     ConfigDict,
     Field,
@@ -28,7 +29,7 @@ from app.core.exceptions import (
     ThresholdShapeError,
     ThresholdToleranceNegativeError,
 )
-from app.core.metric_enums import Colour, DerivationKind, Direction, Scope, Status
+from app.core.metric_enums import Colour, DerivationKind, Direction, Status
 from app.models import (
     METRIC_DECIMALS_MAX,
     METRIC_GROUP_MAX_LENGTH,
@@ -147,14 +148,23 @@ class DerivationWrite(BaseModel):
 class MetricCreate(_MetricFields):
     """A request to add a metric to a board, last in its group or among the ungrouped.
 
+    With `metric_type_id`, the metric is linked to that metric type: it takes
+    the type's unit, decimals and direction, which the request must then leave
+    out, and the type's name unless `name` is given. Without one, `name` and
+    `direction` are required. Whether a definition field was sent beside a
+    type is read from the fields actually sent, since unit and decimals have
+    defaults, and refused by the service with `metric.type_linked`.
+
     With `project_id` or `product_id`, the metric belongs to that project or
     product of the team, and is still one of the board's own metrics.
     """
 
-    name: str
+    #: Declared first, so that the validators of `name` and `direction` see it.
+    metric_type_id: uuid.UUID | None = None
+    name: str | None = Field(default=None, validate_default=True)
     unit: str = ""
     decimals: int = 0
-    direction: Direction
+    direction: Direction | None = Field(default=None, validate_default=True)
     group_id: uuid.UUID | None = None
     owner_employee_id: uuid.UUID | None = None
     #: Hidden on the board from the start: recorded and counted, with no tile.
@@ -165,6 +175,14 @@ class MetricCreate(_MetricFields):
     #: Declared before `project_id`, so that its validator sees both.
     product_id: uuid.UUID | None = None
     project_id: uuid.UUID | None = None
+
+    @field_validator("name", "direction")
+    @classmethod
+    def required_without_a_type(cls, value: object, info: ValidationInfo) -> object:
+        """A metric of no type names its own name and direction; a type gives both."""
+        if value is None and info.data.get("metric_type_id") is None:
+            raise PydanticCustomError(GENERIC_ERROR_CODE, "Required unless a metric type is given.")
+        return value
 
     @field_validator("project_id")
     @classmethod
@@ -213,11 +231,10 @@ class MetricChange(_MetricFields):
         return value
 
 
-class GlobalMetricCreate(_MetricFields):
-    """A request to add a metric to the company-wide catalogue.
+class MetricTypeCreate(_MetricFields):
+    """A request to add a metric type to the company-wide catalogue.
 
-    Only the definition: where a board shows it and who owns it there are
-    each including board's own business.
+    Only the definition: a type has no owner, group, placement or derivation.
     """
 
     name: str
@@ -226,8 +243,8 @@ class GlobalMetricCreate(_MetricFields):
     direction: Direction
 
 
-class GlobalMetricChange(_MetricFields):
-    """A partial change to a global metric. A key that is absent is left alone.
+class MetricTypeChange(_MetricFields):
+    """A partial change to a metric type. A key that is absent is left alone.
 
     `direction` is accepted only so that changing it can be refused by name.
     """
@@ -244,30 +261,6 @@ class GlobalMetricChange(_MetricFields):
         if value is None:
             raise PydanticCustomError(GENERIC_ERROR_CODE, "This property cannot be cleared.")
         return value
-
-
-class MetricCopy(_MetricFields):
-    """A request to copy another board's own metric onto this board.
-
-    `name` renames the copy on the way in; absent, the source's name is kept.
-    The source's group belongs to its own board, so the copy goes into the
-    group named here, or among the ungrouped metrics.
-    """
-
-    source_metric_id: uuid.UUID
-    name: str | None = None
-    group_id: uuid.UUID | None = None
-    #: Only this request hides the copy: the source's hiding is its board's.
-    hidden: bool = False
-
-
-class GlobalMetricInclusion(_MetricFields):
-    """A request to include a global metric in a board: its placement there."""
-
-    global_metric_id: uuid.UUID
-    group_id: uuid.UUID | None = None
-    owner_employee_id: uuid.UUID | None = None
-    hidden: bool = False
 
 
 class _MetricGroupName(BaseModel):
@@ -510,7 +503,9 @@ class ThresholdRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    metric_id: uuid.UUID
+    #: The metric or the metric type the version is recorded for: a linked
+    #: metric's versions are its type's, and carry the type's identifier.
+    metric_id: uuid.UUID = Field(validation_alias=AliasChoices("owner_id", "metric_id"))
     effective_from: datetime.date
     #: None only for a version recorded before target values existed.
     target_value: ExactDecimal | None
@@ -595,18 +590,15 @@ class DerivationRead(BaseModel):
 class MetricDefinitionRead(_MetricParentRead):
     """A metric as one board has it, without any threshold.
 
-    Read from the metric's placement on that board: `team_id` is the board
-    read, for a global metric too, and `retired` says whether that board
-    shows it - retired there, retired in the catalogue, or belonging to an
-    inactive project or product.
+    Read from the metric's placement on that board: `retired` says whether
+    the board shows it - retired there, or belonging to an inactive project
+    or product.
     """
 
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
     team_id: uuid.UUID
-    #: Whether the metric is the board's own or a global one it includes.
-    scope: Scope
     name: str
     unit: str
     decimals: int
@@ -619,11 +611,9 @@ class MetricDefinitionRead(_MetricParentRead):
     retired: bool
     #: Hidden on this board: active and recorded, but shown as no tile.
     hidden: bool
-    #: Retired by an administrator in the catalogue; always false for a
-    #: board's own metric. Bringing it back on the board would not show it.
-    retired_in_catalogue: bool
-    #: How the number is worked out from other metrics, or none. Always none
-    #: for a global metric.
+    #: The metric type the metric follows, or none.
+    metric_type: NamedRead | None
+    #: How the number is worked out from other metrics, or none.
     derivation: DerivationRead | None = None
 
 
@@ -633,11 +623,10 @@ class MetricRead(MetricDefinitionRead):
     threshold: ThresholdRead | None
 
 
-class GlobalMetricRead(BaseModel):
-    """A global metric as the catalogue lists it, with no board's placement."""
+class MetricTypeRead(BaseModel):
+    """A metric type as the catalogue lists it."""
 
     id: uuid.UUID
-    scope: Literal[Scope.GLOBAL] = Scope.GLOBAL
     name: str
     unit: str
     decimals: int
@@ -645,8 +634,8 @@ class GlobalMetricRead(BaseModel):
     retired: bool
     #: The version in force today, or none.
     threshold: ThresholdRead | None
-    #: How many boards include it.
-    boards: int
+    #: How many metrics are linked to it, retired ones included.
+    linked_metrics: int
 
 
 class DerivedReading(BaseModel):

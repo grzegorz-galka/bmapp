@@ -82,11 +82,11 @@ function flatValues(catalogue: Catalogue, prefix = ''): Record<string, string> {
   );
 }
 
-describe('the global metric wording', () => {
+describe('the metric type wording', () => {
   it('follows the agreed Polish terms', () => {
-    expect(pl.nav.globalMetrics).toBe('Wskaźniki globalne');
-    expect(pl.metrics.copy).toBe('Kopiuj z innej tablicy');
-    expect(pl.metrics.include).toBe('Dołącz wskaźnik globalny');
-    expect(pl.metrics.includeSourceLabel).toBe('Wskaźnik globalny');
+    expect(pl.nav.metricTypes).toBe('Typy wskaźników');
+    expect(pl.metricTypes.heading).toBe('Typy wskaźników');
+    expect(pl.metrics.typeLabel).toBe('Typ wskaźnika');
+    expect(pl.metrics.detach).toBe('Odłącz od typu');
   });
 });

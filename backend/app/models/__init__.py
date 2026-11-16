@@ -19,6 +19,7 @@ from app.models.metric import (
     MetricDerivationSource,
     MetricGroup,
     MetricThreshold,
+    MetricType,
     MetricValue,
     MetricValueCorrection,
 )
@@ -64,6 +65,7 @@ __all__ = [
     "MetricDerivationSource",
     "MetricGroup",
     "MetricThreshold",
+    "MetricType",
     "MetricValue",
     "MetricValueCorrection",
     "Problem",

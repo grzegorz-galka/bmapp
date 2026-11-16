@@ -100,12 +100,12 @@ describe('the board offers only what its viewer may do', () => {
     expect(screen.getByRole('listitem')).toHaveTextContent('Green from 95.0 %, amber from 85.0 %');
     for (const name of [
       en.metrics.add,
-      en.metrics.copy,
-      en.metrics.include,
+      en.metrics.create,
       /^Edit:/,
       /^Retire:/,
       /^Delete:/,
       /^Change threshold:/,
+      /^Detach from type:/,
     ]) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     }
