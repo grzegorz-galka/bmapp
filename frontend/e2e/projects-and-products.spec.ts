@@ -101,3 +101,45 @@ test('a leader follows a project on the board until it is made inactive', async 
   await expect(page.getByRole('button', { name: 'Metrics 0/0' })).toBeVisible();
   await expect(page.getByRole('heading', { name: label })).toHaveCount(0);
 });
+
+test("a leader adds a project's metric from a metric type", async ({ page, request }) => {
+  const suffix = uniqueSuffix();
+  const leader = `e2e.lead.${suffix}@example.com`;
+  const code = `PRT-${suffix}`;
+  const typeName = `Budget consumed ${suffix}`;
+
+  const admin = await apiAs(request, ADMIN_EMAIL);
+  const team = await admin.registerTeam(`E2E Project types ${suffix}`, leader);
+  const project = await admin.addProject(team.id, {
+    code,
+    name: 'Billing rewrite',
+    manager_email: leader,
+    start_date: '2026-01-01',
+    end_date: '2027-12-31',
+  });
+  await admin.addMetricType({
+    name: typeName,
+    unit: '%',
+    decimals: 1,
+    direction: 'lower_is_better',
+  });
+
+  // On the project's page, the metric is added from the type.
+  await signInAs(page, leader);
+  await page.goto(`/teams/${team.id}/projects/${project.id}`);
+  await page.getByRole('button', { name: en.projectsAndProducts.detail.addMetric }).click();
+  const create = page.getByRole('dialog', { name: en.metrics.create });
+  await create.getByLabel(en.metrics.typeLabel).selectOption({ label: typeName });
+  await expect(create.getByLabel(en.metrics.nameLabel)).toHaveValue(typeName);
+  await expect(create.getByLabel(en.metrics.unitLabel)).toBeHidden();
+  await create.getByRole('button', { name: en.metrics.add, exact: true }).click();
+  await expect(create).toBeHidden();
+  const row = page.getByRole('listitem').filter({ hasText: typeName });
+  await expect(row).toContainText(en.metrics.linkedTo.replace('{{name}}', typeName));
+  await expect(row.getByText(en.projectsAndProducts.common.notOnBoard)).toBeVisible();
+  await expect(row.getByRole('button', { name: `Change threshold: ${typeName}` })).toBeHidden();
+
+  // The board's settings page lists it labelled with the project.
+  await page.goto(`/teams/${team.id}/metrics`);
+  await expect(page.getByText(`${code} · ${typeName}`)).toBeVisible();
+});
