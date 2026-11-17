@@ -182,25 +182,6 @@ The system SHALL accept as an item's responsible person only an employee who is 
 - **WHEN** a member responsible for an active task is removed from the team
 - **THEN** the task still carries them as its responsible person
 
-### Requirement: A linked metric is on the team's board
-
-The system SHALL accept as an item's metric only a metric placed on the item's team's board when it is linked, whether the board's own or an included global metric. A link SHALL remain when the metric is later retired or removed from the board, and SHALL be cleared when the metric is deleted.
-
-#### Scenario: A metric of another board
-
-- **WHEN** a problem is raised linked to a metric that is not on its team's board
-- **THEN** it is rejected with `item_metric.not_on_board` against `metric_id`, and nothing is recorded
-
-#### Scenario: An included global metric
-
-- **WHEN** a task is linked to a global metric the team's board includes
-- **THEN** the task is recorded carrying that metric's identifier and name
-
-#### Scenario: The metric is deleted
-
-- **WHEN** a metric without values that a problem is linked to is deleted from the board
-- **THEN** the deletion succeeds and the problem carries no metric
-
 ### Requirement: List a team's problems and tasks
 
 The system SHALL return a team's problems and, separately, its tasks, either the active or the archived ones. Active items SHALL be ordered by due date, those without one last, then by when they were raised. Archived items SHALL be ordered by when they were closed, latest first. Each item SHALL carry whether it is overdue.
@@ -344,3 +325,22 @@ The system SHALL let an address of a team's board name its problems list or its 
 
 - **WHEN** a visitor opens the address of a team's board asking for the recording view and naming its tasks list
 - **THEN** the board is displayed with the tiles and its tasks list in view, and the address no longer asks for the recording view
+
+### Requirement: An item's metric is on the team's board
+
+The system SHALL accept as an item's metric only a metric of the item's team's board when it is linked. A link SHALL remain when the metric is later retired, linked to a type or detached from one, and SHALL be cleared when the metric is deleted.
+
+#### Scenario: A metric of another board
+
+- **WHEN** a problem is raised linked to a metric that is not on its team's board
+- **THEN** it is rejected with `item_metric.not_on_board` against `metric_id`, and nothing is recorded
+
+#### Scenario: A metric linked to a metric type
+
+- **WHEN** a task is linked to a board's metric that is linked to a metric type
+- **THEN** the task is recorded carrying that metric's identifier and name
+
+#### Scenario: The metric is deleted
+
+- **WHEN** a metric without values that a problem is linked to is deleted from the board
+- **THEN** the deletion succeeds and the problem carries no metric

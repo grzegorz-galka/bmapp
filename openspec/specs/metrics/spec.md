@@ -4,87 +4,9 @@ Defines what a team measures on its board: its metrics, the thresholds that say 
 
 ## Requirements
 
-### Requirement: Define a metric on a board
-
-The system SHALL allow a metric to be added to a board with a name, a unit, 0–6 decimals to show, a direction (`higher_is_better`, `lower_is_better` or `within_band`), an optional group of that board and an optional owner. The metric SHALL be placed last in its group, or last among the ungrouped metrics when no group is named. The name SHALL be trimmed, at most 200 characters and unique on the board regardless of case, among the board's own metrics that belong to no project or product and the global metrics it includes. A project's or product's metric is named under the `projects-and-products` capability instead. The unit SHALL be at most 20 characters and MAY be empty. An owner SHALL be a team member when named.
-
-#### Scenario: A metric is added
-
-- **WHEN** a metric is added with the name "Revenue", the unit "mln zł", 1 decimal, the direction `higher_is_better` and the board's group "Finance"
-- **THEN** it is returned with a unique identifier and those properties, in the group "Finance", with no threshold, not retired and not global
-
-#### Scenario: A new metric is placed last in its group
-
-- **WHEN** a metric is added to a group that already holds two metrics, and another is added with no group to a board with one ungrouped metric
-- **THEN** the first is third in its group, and the second is second among the ungrouped metrics
-
-#### Scenario: The group is not the board's
-
-- **WHEN** a metric is added naming a group that does not exist or belongs to another board
-- **THEN** it is rejected against `group_id` with `metric_group.not_found` and HTTP 404, and no metric is added
-
-#### Scenario: Name is blank, too long or taken
-
-- **WHEN** a metric is added with a blank name, a name over 200 characters, or a name another metric of the same board uses in different letter case
-- **THEN** it is rejected against the field `name` with `metric_name.blank`, `metric_name.too_long` or `metric_name.duplicate` respectively, and no metric is added
-
-#### Scenario: Name of an included global metric
-
-- **WHEN** a metric is added, or a board's own metric renamed, with the name of a global metric the board includes, in any letter case
-- **THEN** it is rejected against `name` with `metric_name.duplicate`
-
-#### Scenario: A project's metric does not take the board's name
-
-- **WHEN** a board has a metric "Budget consumed" of one of its projects, and a metric named "Budget consumed" is added to the board belonging to no project
-- **THEN** it is added
-
-#### Scenario: Two boards use the same metric name
-
-- **WHEN** two different teams each add a metric named "Revenue"
-- **THEN** both are added
-
-#### Scenario: Unit or decimals out of bounds
-
-- **WHEN** a metric is added with a unit over 20 characters, or with 7 decimals
-- **THEN** it is rejected with `metric_unit.too_long` against `unit` or `metric_decimals.out_of_range` against `decimals`
-
-#### Scenario: Owner outside the team
-
-- **WHEN** a metric is added with an owner who is not a member of the team
-- **THEN** it is rejected with `metric_owner.not_member` against `owner_employee_id`
-
-#### Scenario: Unknown direction
-
-- **WHEN** a metric is added with a direction that is not one of the three
-- **THEN** it is rejected with `request.invalid_field` against `direction`
-
-### Requirement: List a board's metrics
-
-The system SHALL return a board's metrics — its own and the global metrics it includes — in the board's order: the metrics of each group in the groups' order, each group's in their order within it, then the ungrouped metrics in their order. Each metric SHALL carry its properties, its group (identifier, name and position) or none, its position within its group or among the ungrouped, whether it is global, whether it is retired, whether it is hidden on the board, and its threshold in force today, or none. A metric is retired on a board when it is retired there or, for a global metric, retired in the catalogue. Retired and hidden metrics SHALL be included and marked as such.
-
-#### Scenario: Metrics are returned in display order
-
-- **WHEN** a board has the groups "Quality" then "Finance", with "Bugs" and "Defects" in "Quality" in that order, "Revenue" in "Finance", and "Morale" in no group, and its metrics are requested
-- **THEN** they are returned as "Bugs", "Defects", "Revenue", "Morale", each with its group or none and its threshold in force today or none
-
-#### Scenario: A retired metric is listed as retired
-
-- **WHEN** a board has an active and a retired metric and its metrics are requested
-- **THEN** both are returned, and only the retired one is marked retired
-
-#### Scenario: A hidden metric is listed as hidden
-
-- **WHEN** a board has a shown and a hidden metric and its metrics are requested
-- **THEN** both are returned in the board's order, and only the hidden one is marked hidden
-
-#### Scenario: Own and global metrics are listed together
-
-- **WHEN** a board's group holds an included global metric first and an own metric second, and the board is requested
-- **THEN** the global metric is returned first, marked global, with its placement on this board and the catalogue's threshold in force today, and the own metric second, not marked global
-
 ### Requirement: Change a metric
 
-The system SHALL allow a board's own metric's name, unit, decimals, group and owner to be changed, subject to the rules for defining one. Moving a metric to another group, or out of every group, SHALL place it last there; its order otherwise changes only through the board's layout. For a global metric the board includes, only what the `global-metrics` capability allows SHALL change. A metric's direction SHALL NOT change after the metric is added: a request to change it SHALL be rejected with `metric_direction.immutable`, and the metric SHALL be unchanged.
+The system SHALL allow a board's metric's name, unit, decimals, group and owner to be changed, subject to the rules for defining one. Moving a metric to another group, or out of every group, SHALL place it last there; its order otherwise changes only through the board's layout. For a metric linked to a type, only what the `metric-types` capability allows SHALL change. A metric's direction SHALL NOT change after the metric is added: a request to change it SHALL be rejected with `metric_direction.immutable`, and the metric SHALL be unchanged.
 
 #### Scenario: A metric is renamed and regrouped
 
@@ -98,7 +20,7 @@ The system SHALL allow a board's own metric's name, unit, decimals, group and ow
 
 ### Requirement: Retire or delete a metric
 
-The system SHALL allow a metric to be retired and brought back. A retired metric SHALL keep its values and threshold history, SHALL NOT be shown on the board, and SHALL accept no new values. A board's own metric SHALL be deletable only while no value is recorded for it. Otherwise deletion SHALL be rejected with `metric.has_values`. Retiring or removing a global metric on a board SHALL follow the `global-metrics` capability.
+The system SHALL allow a metric to be retired and brought back. A retired metric SHALL keep its values and threshold history, SHALL NOT be shown on the board, and SHALL accept no new values. A metric SHALL be deletable only while no value is recorded for it. Otherwise deletion SHALL be rejected with `metric.has_values`. Retiring or deleting a metric linked to a type SHALL leave the type and its other linked metrics unchanged.
 
 #### Scenario: A metric is retired
 
@@ -120,9 +42,14 @@ The system SHALL allow a metric to be retired and brought back. A retired metric
 - **WHEN** a metric with at least one recorded value is deleted
 - **THEN** the request is rejected with `metric.has_values` and HTTP 409, and the metric is unchanged
 
+#### Scenario: Deleting a linked metric leaves its type
+
+- **WHEN** a metric linked to a type, with no values, is deleted while another board has a metric linked to the same type
+- **THEN** the metric is no longer returned, and the type, its thresholds and the other board's metric are unchanged
+
 ### Requirement: Record a threshold version
 
-The system SHALL allow a threshold version to be added to a board's own metric with the date it takes effect from, a target value, its tolerances or boundaries as the requirement "A threshold version's target value" sets, and a reason. Effective dates MAY be in the past. Versions SHALL be kept, never edited or deleted, each with who recorded it and when. A global metric's versions SHALL be recorded in the catalogue, as the `global-metrics` capability requires, and never through a board.
+The system SHALL allow a threshold version to be added to a board's metric with the date it takes effect from, a target value, its tolerances or boundaries as the requirement "A threshold version's target value" sets, and a reason. Effective dates MAY be in the past. Versions SHALL be kept, never edited or deleted, each with who recorded it and when. A metric linked to a type takes its versions from the type, as the `metric-types` capability requires, and SHALL take none through the board.
 
 #### Scenario: A threshold version is recorded
 
@@ -245,94 +172,6 @@ The system SHALL compute a value's status when it is read. The status is `no_dat
 
 - **WHEN** a value was amber, and a version is then added effective from before its meeting under which it is green
 - **THEN** the value's status is green
-
-### Requirement: Copy a metric from another board
-
-The system SHALL allow a board's own metric, of any board, to be copied onto a board as a new metric of that board's own, optionally under a new name and into a group of the target board, placed last there or last among the ungrouped metrics. The copy SHALL take the source's unit, decimals, direction and every threshold version with its target value, tolerances or boundaries, and SHALL NOT take its group, its owner, whether it is hidden, or its values. A global metric SHALL NOT be copied: that is rejected with `metric_copy.source_global`. A project's or product's metric SHALL NOT be copied: that is rejected with `metric_copy.source_project` or `metric_copy.source_product`.
-
-#### Scenario: A metric is copied with its thresholds
-
-- **WHEN** a leader copies another team's metric "Open bugs" (unit "", `lower_is_better`, in that board's group "Quality") with versions effective from 2026-07-01 and 2026-09-01, onto their board, into their board's group "Engineering"
-- **THEN** their board has a new, active metric "Open bugs" with that unit and direction, last in "Engineering", no owner, no values, and two versions with the same effective dates, boundaries and reasons, each recorded by the leader at the time of copying
-
-#### Scenario: Target values and tolerances are copied
-
-- **WHEN** a metric whose only version has the target value 72.3 and tolerances 5 and 10 is copied
-- **THEN** the copy's version has the target value 72.3 and tolerances 5 and 10, and a version without a target value is copied without one
-
-#### Scenario: A hidden metric is copied as shown
-
-- **WHEN** a metric hidden on its board is copied onto another board without asking to hide it
-- **THEN** the copy is shown on the target board
-
-#### Scenario: A copy with no group is ungrouped
-
-- **WHEN** a metric in a group on its own board is copied onto another board without naming a group
-- **THEN** the copy is last among that board's ungrouped metrics, and no group is added to that board
-
-#### Scenario: The same version is in force on every date
-
-- **WHEN** a metric with two versions effective from the same date is copied
-- **THEN** on that date and after, the copy's version in force has the boundaries of the source's version in force
-
-#### Scenario: A copy under a new name
-
-- **WHEN** a metric named "Revenue" is copied onto a board that has its own "Revenue", under the name "Revenue (Poland)"
-- **THEN** it is added as "Revenue (Poland)"
-
-#### Scenario: The copied name is taken
-
-- **WHEN** a metric is copied without a new name onto a board that already has a metric, its own or an included global one, of that name in any letter case
-- **THEN** it is rejected against `name` with `metric_name.duplicate`, and nothing is added
-
-#### Scenario: The copy is independent of its source
-
-- **WHEN** a copy is renamed and given a new threshold version, and its source is later changed and given another version
-- **THEN** neither change appears on the other metric
-
-#### Scenario: A global metric is not copied
-
-- **WHEN** a leader copies a global metric
-- **THEN** it is rejected against `source_metric_id` with `metric_copy.source_global` and HTTP 409, and nothing is added
-
-#### Scenario: A project's or product's metric is not copied
-
-- **WHEN** a leader copies a metric of a project, or of a product, of any team
-- **THEN** it is rejected against `source_metric_id` with `metric_copy.source_project` or `metric_copy.source_product` respectively and HTTP 409, and nothing is added
-
-#### Scenario: The source does not exist
-
-- **WHEN** a leader copies a metric identifier that matches no metric
-- **THEN** it is rejected with `metric.not_found` and HTTP 404
-
-### Requirement: The metric settings page
-
-The system SHALL present a board's metrics on its metric settings page with, in one row at the top, "Create new metric", "Copy from another board" and "Include global metric", each opening its form in a dialog over the page. No form for a new metric SHALL be shown on the page itself. The page SHALL carry no links to the board or the meetings beyond its back link, which returns to the screen the page was opened from, or to the board when that is not known.
-
-#### Scenario: The three ways to add a metric are offered at the top
-
-- **WHEN** a leader opens their team's metric settings
-- **THEN** "Create new metric", "Copy from another board" and "Include global metric" are offered in one row above the metrics, no field for a new metric is shown, and no Board or Meetings button is shown
-
-#### Scenario: A metric is created from the dialog
-
-- **WHEN** the leader chooses "Create new metric", fills in the name, unit, decimals and direction and saves
-- **THEN** the dialog closes and the new metric is listed on the page
-
-#### Scenario: Cancelling leaves the board unchanged
-
-- **WHEN** the leader opens "Create new metric", types a name and cancels
-- **THEN** the dialog closes and no metric is added
-
-#### Scenario: A rejection keeps the dialog open
-
-- **WHEN** creating a metric is rejected because its name is already on the board
-- **THEN** the dialog stays open showing the reason next to the name, with what was typed kept
-
-#### Scenario: Opened from Team metrics, the page leads back there
-
-- **WHEN** a leader opens their team's metric settings from Team metrics and follows the back link
-- **THEN** the link reads "Back to Team metrics" and returns them to Team metrics
 
 ### Requirement: Define a board's metric groups
 
@@ -462,25 +301,6 @@ The metric settings page SHALL offer, for every move it offers by dragging, a wa
 - **WHEN** the first metric of a group and the last group of the board are shown
 - **THEN** no "move up" is offered for that metric and no "move down" for that group
 
-### Requirement: A metric's controls on the settings page are in a fixed order
-
-The metric settings page SHALL offer a metric's controls, to a viewer permitted to configure the board, in this order: Edit (Edit placement for a global metric), Change threshold (not for a global metric), Threshold history, Retire or Bring back, Delete or Remove, then the move controls. A viewer who may not configure the board SHALL be offered Threshold history only.
-
-#### Scenario: A board's own metric offers its controls in order
-
-- **WHEN** a leader opens the metric settings page of a board with its own active metric "Open bugs"
-- **THEN** the controls of "Open bugs" are, in order, Edit, Change threshold, Threshold history, Retire, Delete, and its move controls
-
-#### Scenario: An included global metric offers its controls in order
-
-- **WHEN** a leader opens the metric settings page of a board that includes the global metric "Availability"
-- **THEN** the controls of "Availability" are, in order, Edit placement, Threshold history, Retire, Remove, and its move controls
-
-#### Scenario: A viewer who may not configure sees the history only
-
-- **WHEN** a member who may not configure the board opens the metric settings page
-- **THEN** each metric offers Threshold history and no other control
-
 ### Requirement: A threshold version's target value
 
 Every threshold version recorded from now on SHALL carry a target value: the number the metric aims at from the version's effective date. A target value other than 0 SHALL come with a green and an amber tolerance in per cent of the target value. A target value of 0 SHALL come with absolute boundaries, shaped by direction as before. A version SHALL be returned with its target value, its tolerances or none, and the absolute boundaries it amounts to.
@@ -568,40 +388,6 @@ The system SHALL keep every threshold version recorded before target values exis
 - **WHEN** a version with a target value is added effective from the same date as an earlier version without one
 - **THEN** the newer version is in force from that date, as the most recently recorded one
 
-### Requirement: Hide a metric on the board
-
-The system SHALL allow whoever configures a board to mark any of its metrics, its own or an included global one, hidden on the board, and to show it again. A metric MAY be hidden as it is added, whether created, copied or included, and SHALL otherwise be added shown. A hidden metric SHALL stay active: it SHALL take values, count in the meeting's completeness and readiness, and keep its trend. Hiding SHALL apply to that board only.
-
-#### Scenario: A metric is hidden
-
-- **WHEN** a leader marks the metric "Zatrudnienie" hidden on their board
-- **THEN** it is returned marked hidden, not retired, and a value can still be recorded for it at an editable meeting
-
-#### Scenario: A hidden metric is shown again
-
-- **WHEN** a leader marks a hidden metric shown
-- **THEN** it is returned not marked hidden
-
-#### Scenario: A new metric is shown by default
-
-- **WHEN** a metric is added to a board without asking to hide it
-- **THEN** it is returned not marked hidden
-
-#### Scenario: A metric is created hidden
-
-- **WHEN** a leader creates the metric "Zatrudnienie" asking to hide it on the board
-- **THEN** it is returned marked hidden, and the board shows no tile for it
-
-#### Scenario: A metric is copied or included hidden
-
-- **WHEN** a leader copies another board's metric, or includes a global metric, asking to hide it on the board
-- **THEN** it is returned marked hidden on that board only
-
-#### Scenario: Only whoever configures the board hides a metric
-
-- **WHEN** a member who may not configure the board marks one of its metrics hidden
-- **THEN** it is refused as any other change to the board's metrics is, and the metric is unchanged
-
 ### Requirement: The settings page sets the target value and hiding
 
 The metric settings page SHALL record a threshold version by a target value with green and amber tolerances in per cent, and SHALL ask for green and amber boundaries instead when the target value is 0. It SHALL show each version as its target value with its tolerances, or as its boundaries when it has none. It SHALL offer a switch to hide a metric on the board, on each metric and in each of the dialogs that add one, and mark a hidden metric as such.
@@ -625,3 +411,249 @@ The metric settings page SHALL record a threshold version by a target value with
 
 - **WHEN** a leader chooses "Create new metric", fills in the definition, switches "Hidden on board" on and saves
 - **THEN** the new metric is listed marked hidden
+
+### Requirement: Define a board's metric
+
+The system SHALL allow a metric to be added to a board with a name, a unit, 0–6 decimals to show, a direction (`higher_is_better`, `lower_is_better` or `within_band`), an optional group of that board and an optional owner, or with a metric type in place of the unit, decimals and direction as the `metric-types` capability sets. The metric SHALL be placed last in its group, or last among the ungrouped metrics when no group is named. The name SHALL be trimmed, at most 200 characters and unique on the board regardless of case, among the board's metrics that belong to no project or product. A project's or product's metric is named under the `projects-and-products` capability instead. The unit SHALL be at most 20 characters and MAY be empty. An owner SHALL be a team member when named.
+
+#### Scenario: A metric is added
+
+- **WHEN** a metric is added with the name "Revenue", the unit "mln zł", 1 decimal, the direction `higher_is_better` and the board's group "Finance"
+- **THEN** it is returned with a unique identifier and those properties, in the group "Finance", with no threshold, not retired and linked to no metric type
+
+#### Scenario: A new metric is placed last in its group
+
+- **WHEN** a metric is added to a group that already holds two metrics, and another is added with no group to a board with one ungrouped metric
+- **THEN** the first is third in its group, and the second is second among the ungrouped metrics
+
+#### Scenario: The group is not the board's
+
+- **WHEN** a metric is added naming a group that does not exist or belongs to another board
+- **THEN** it is rejected against `group_id` with `metric_group.not_found` and HTTP 404, and no metric is added
+
+#### Scenario: Name is blank, too long or taken
+
+- **WHEN** a metric is added with a blank name, a name over 200 characters, or a name another metric of the same board uses in different letter case
+- **THEN** it is rejected against the field `name` with `metric_name.blank`, `metric_name.too_long` or `metric_name.duplicate` respectively, and no metric is added
+
+#### Scenario: A project's metric does not take the board's name
+
+- **WHEN** a board has a metric "Budget consumed" of one of its projects, and a metric named "Budget consumed" is added to the board belonging to no project
+- **THEN** it is added
+
+#### Scenario: Two boards use the same metric name
+
+- **WHEN** two different teams each add a metric named "Revenue"
+- **THEN** both are added
+
+#### Scenario: Unit or decimals out of bounds
+
+- **WHEN** a metric is added with a unit over 20 characters, or with 7 decimals
+- **THEN** it is rejected with `metric_unit.too_long` against `unit` or `metric_decimals.out_of_range` against `decimals`
+
+#### Scenario: Owner outside the team
+
+- **WHEN** a metric is added with an owner who is not a member of the team
+- **THEN** it is rejected with `metric_owner.not_member` against `owner_employee_id`
+
+#### Scenario: Unknown direction
+
+- **WHEN** a metric is added with a direction that is not one of the three
+- **THEN** it is rejected with `request.invalid_field` against `direction`
+
+#### Scenario: Neither a direction nor a type
+
+- **WHEN** a metric is added with neither a direction nor a metric type
+- **THEN** it is rejected with `request.invalid_field` against `direction`, and no metric is added
+
+### Requirement: List the metrics of a board
+
+The system SHALL return a board's metrics in the board's order: the metrics of each group in the groups' order, each group's in their order within it, then the ungrouped metrics in their order. Each metric SHALL carry its properties, its group (identifier, name and position) or none, its position within its group or among the ungrouped, the metric type it is linked to (identifier and name) or none, whether it is retired, whether it is hidden on the board, and its threshold in force today, or none. A linked metric's threshold in force SHALL be its type's. Retired and hidden metrics SHALL be included and marked as such.
+
+#### Scenario: Metrics are returned in display order
+
+- **WHEN** a board has the groups "Quality" then "Finance", with "Bugs" and "Defects" in "Quality" in that order, "Revenue" in "Finance", and "Morale" in no group, and its metrics are requested
+- **THEN** they are returned as "Bugs", "Defects", "Revenue", "Morale", each with its group or none and its threshold in force today or none
+
+#### Scenario: A retired metric is listed as retired
+
+- **WHEN** a board has an active and a retired metric and its metrics are requested
+- **THEN** both are returned, and only the retired one is marked retired
+
+#### Scenario: A hidden metric is listed as hidden
+
+- **WHEN** a board has a shown and a hidden metric and its metrics are requested
+- **THEN** both are returned in the board's order, and only the hidden one is marked hidden
+
+#### Scenario: Linked and unlinked metrics are listed together
+
+- **WHEN** a board's group holds a metric linked to the type "Availability" first and an unlinked metric second, and the board is requested
+- **THEN** the linked metric is returned first naming its type, with the type's threshold in force today, and the unlinked metric second, naming no type
+
+### Requirement: The metric settings page offers creating a metric
+
+The system SHALL present a board's metrics on its metric settings page with "Create new metric" at the top, opening its form in a dialog over the page. No form for a new metric SHALL be shown on the page itself. The page SHALL carry no links to the board or the meetings beyond its back link, which returns to the screen the page was opened from, or to the board when that is not known.
+
+#### Scenario: The way to add a metric is offered at the top
+
+- **WHEN** a leader opens their team's metric settings
+- **THEN** "Create new metric" is offered above the metrics, neither "Copy from another board" nor "Include global metric" is offered, no field for a new metric is shown, and no Board or Meetings button is shown
+
+#### Scenario: A metric is created from the dialog
+
+- **WHEN** the leader chooses "Create new metric", fills in the name, unit, decimals and direction and saves
+- **THEN** the dialog closes and the new metric is listed on the page
+
+#### Scenario: Cancelling leaves the board unchanged
+
+- **WHEN** the leader opens "Create new metric", types a name and cancels
+- **THEN** the dialog closes and no metric is added
+
+#### Scenario: A rejection keeps the dialog open
+
+- **WHEN** creating a metric is rejected because its name is already on the board
+- **THEN** the dialog stays open showing the reason next to the name, with what was typed kept
+
+#### Scenario: Opened from Team metrics, the page leads back there
+
+- **WHEN** a leader opens their team's metric settings from Team metrics and follows the back link
+- **THEN** the link reads "Back to Team metrics" and returns them to Team metrics
+
+### Requirement: Hide a board's metric
+
+The system SHALL allow whoever configures a board to mark any of its metrics hidden on the board, and to show it again. A metric MAY be hidden as it is created, and SHALL otherwise be added shown unless another capability says so. A hidden metric SHALL stay active: it SHALL take values, count in the meeting's completeness and readiness, and keep its trend. Hiding SHALL apply to that board only.
+
+#### Scenario: A metric is hidden
+
+- **WHEN** a leader marks the metric "Zatrudnienie" hidden on their board
+- **THEN** it is returned marked hidden, not retired, and a value can still be recorded for it at an editable meeting
+
+#### Scenario: A hidden metric is shown again
+
+- **WHEN** a leader marks a hidden metric shown
+- **THEN** it is returned not marked hidden
+
+#### Scenario: A new metric is shown by default
+
+- **WHEN** a metric is added to a board without asking to hide it
+- **THEN** it is returned not marked hidden
+
+#### Scenario: A metric is created hidden
+
+- **WHEN** a leader creates the metric "Zatrudnienie" asking to hide it on the board
+- **THEN** it is returned marked hidden, and the board shows no tile for it
+
+#### Scenario: Hiding a linked metric is the board's alone
+
+- **WHEN** a leader hides a metric linked to a type, and another board has a metric linked to the same type
+- **THEN** it is returned hidden on that board, and the other board's metric is shown
+
+#### Scenario: Only whoever configures the board hides a metric
+
+- **WHEN** a member who may not configure the board marks one of its metrics hidden
+- **THEN** it is refused as any other change to the board's metrics is, and the metric is unchanged
+
+### Requirement: A metric's controls on the settings page come in a fixed order
+
+The metric settings page SHALL offer a metric's controls, to a viewer permitted to configure the board, in this order: Edit, Change threshold (not for a metric linked to a type), Threshold history, Detach from type (only for a metric linked to a type), Retire or Bring back, Delete, then the move controls. A viewer who may not configure the board SHALL be offered Threshold history only.
+
+#### Scenario: A board's own metric offers its controls in order
+
+- **WHEN** a leader opens the metric settings page of a board with its own active metric "Open bugs"
+- **THEN** the controls of "Open bugs" are, in order, Edit, Change threshold, Threshold history, Retire, Delete, and its move controls
+
+#### Scenario: A linked metric offers its controls in order
+
+- **WHEN** a leader opens the metric settings page of a board with an active metric "Availability" linked to a metric type
+- **THEN** the controls of "Availability" are, in order, Edit, Threshold history, Detach from type, Retire, Delete, and its move controls
+
+#### Scenario: A viewer who may not configure sees the history only
+
+- **WHEN** a member who may not configure the board opens the metric settings page
+- **THEN** each metric offers Threshold history and no other control
+
+### Requirement: The create dialog asks for the source first
+
+"Create new metric" SHALL first ask for the metric's source: Custom, Project, Product or Derivation. Project and Product SHALL ask for one of the team's active projects or products. Derivation SHALL ask for the kind and the sources as the derivation editor does. The dialog SHALL NOT move on until the source is complete. All text SHALL be in the active language.
+
+#### Scenario: The four sources are offered
+
+- **WHEN** a leader chooses "Create new metric"
+- **THEN** the dialog asks for the source, offering Custom, Project, Product and Derivation, and shows no name or unit field yet
+
+#### Scenario: A project is chosen
+
+- **WHEN** the leader chooses Project on a team with the active projects "PRJ-042" and "PRJ-050" and the inactive "PRJ-007"
+- **THEN** "PRJ-042" and "PRJ-050" are offered and "PRJ-007" is not
+
+#### Scenario: Derivation asks for its sources
+
+- **WHEN** the leader chooses Derivation
+- **THEN** the dialog asks for the kind and at least one source before it moves on
+
+#### Scenario: A project's source needs a project
+
+- **WHEN** the leader chooses Project and moves on without choosing one
+- **THEN** the dialog stays on the source step and says a project must be chosen
+
+### Requirement: The create dialog asks for a type second
+
+After the source, the dialog SHALL offer the active metric types and a way to skip choosing one. A chosen type SHALL fill the details as the `metric-types` capability sets. Going back to the source step SHALL keep the choices made after it.
+
+#### Scenario: A type is chosen
+
+- **WHEN** the leader, having chosen Custom, chooses the type "Availability"
+- **THEN** the details step shows the name "Availability", which can be edited, and the type's unit, decimals, direction and threshold in force today, which cannot
+
+#### Scenario: The type step is skipped
+
+- **WHEN** the leader skips choosing a type
+- **THEN** the details step asks for the name, unit, decimals and direction
+
+#### Scenario: Going back keeps what was chosen
+
+- **WHEN** the leader chooses a type, goes back to the source step and returns
+- **THEN** the type is still chosen
+
+### Requirement: The create dialog asks for details last
+
+The last step SHALL ask for the name, the group, the owner and hiding, and, when no type is chosen, the unit, decimals and direction. Saving SHALL create the metric with its source and type in one request. A rejection SHALL keep the dialog open on the step holding the field it names, with what was entered kept.
+
+#### Scenario: A custom metric is created
+
+- **WHEN** the leader chooses Custom, skips the type, enters "Lead time" in days with 1 decimal, `lower_is_better`, and saves
+- **THEN** the dialog closes, and the settings page lists "Lead time" with the custom source and no type
+
+#### Scenario: A rejected name keeps the dialog on its step
+
+- **WHEN** saving is rejected with `metric_name.duplicate`
+- **THEN** the dialog stays on the details step, showing the reason next to the name, with every step's choices kept
+
+#### Scenario: Cancelling adds nothing
+
+- **WHEN** the leader cancels the dialog at any step
+- **THEN** the dialog closes and no metric is added
+
+### Requirement: A metric shows its source
+
+The board SHALL show, in the bottom-right corner of each metric's tile, and the settings page in the bottom-right corner of each metric's frame, an icon for the metric's source: a project, a product, a derivation (Σ) or a custom metric. The icon SHALL name the source in words to assistive technology and in a tooltip, with the project's code or the product's name when it has one.
+
+#### Scenario: A project's metric on the board
+
+- **WHEN** the board shows the shown metric "Budget consumed" of the project "PRJ-042"
+- **THEN** its tile carries the project icon in its bottom-right corner, named "Project PRJ-042"
+
+#### Scenario: A derived metric on the settings page
+
+- **WHEN** the settings page lists a metric that is a mean of two sources
+- **THEN** its frame carries the Σ icon in its bottom-right corner, named "Derived"
+
+#### Scenario: A custom metric
+
+- **WHEN** a board's metric belongs to no project or product and has no derivation
+- **THEN** its tile and its settings frame carry the custom icon, named "Custom"
+
+#### Scenario: The icon follows a derivation set later
+
+- **WHEN** a leader gives a custom metric a derivation on the settings page
+- **THEN** its icon becomes the Σ icon
