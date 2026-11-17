@@ -18,6 +18,7 @@ export const SCREENS = [
   'board',
   'meetings',
   'projectsAndProducts',
+  'metricSettings',
 ] as const;
 
 export type Screen = (typeof SCREENS)[number];

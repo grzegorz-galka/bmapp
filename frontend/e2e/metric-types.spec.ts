@@ -80,7 +80,9 @@ test('a metric type is defined, followed by a board, recorded there and detached
   await page.goto(`/teams/${team.id}/metrics`);
   await page.getByRole('button', { name: en.metrics.create }).click();
   const create = page.getByRole('dialog', { name: en.metrics.create });
-  await create.getByLabel(en.metrics.typeLabel).selectOption({ label: name });
+  await create.getByRole('button', { name: en.createMetric.next, exact: true }).click();
+  await create.getByRole('radio', { name, exact: true }).check();
+  await create.getByRole('button', { name: en.createMetric.next, exact: true }).click();
   await expect(create.getByLabel(en.metrics.nameLabel)).toHaveValue(name);
   await expect(create.getByLabel(en.metrics.unitLabel)).toBeHidden();
   await create.getByLabel(en.metrics.ownerLabel).selectOption({ label: displayName(member) });

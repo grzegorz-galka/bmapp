@@ -58,6 +58,8 @@ test('a leader follows a project on the board until it is made inactive', async 
   ).toBeVisible();
   await page.getByRole('button', { name: en.projectsAndProducts.detail.addMetric }).click();
   const create = page.getByRole('dialog', { name: en.metrics.create });
+  // The project's page opens the dialog at the type step: no type, then details.
+  await create.getByRole('button', { name: en.createMetric.next, exact: true }).click();
   await create.getByLabel(en.metrics.nameLabel).fill('Scope change');
   await create.getByLabel(en.metrics.unitLabel).fill('%');
   await create.getByLabel(en.metrics.decimalsLabel).fill('1');
@@ -129,7 +131,8 @@ test("a leader adds a project's metric from a metric type", async ({ page, reque
   await page.goto(`/teams/${team.id}/projects/${project.id}`);
   await page.getByRole('button', { name: en.projectsAndProducts.detail.addMetric }).click();
   const create = page.getByRole('dialog', { name: en.metrics.create });
-  await create.getByLabel(en.metrics.typeLabel).selectOption({ label: typeName });
+  await create.getByRole('radio', { name: typeName, exact: true }).check();
+  await create.getByRole('button', { name: en.createMetric.next, exact: true }).click();
   await expect(create.getByLabel(en.metrics.nameLabel)).toHaveValue(typeName);
   await expect(create.getByLabel(en.metrics.unitLabel)).toBeHidden();
   await create.getByRole('button', { name: en.metrics.add, exact: true }).click();

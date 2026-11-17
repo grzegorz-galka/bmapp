@@ -1,5 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { metricLabel } from './metricLabel';
+import { metricLabel, metricSource } from './metricLabel';
+
+const PROJECT = { id: 'p1', code: 'PRJ-042', name: 'Billing rewrite', active: true };
+const PRODUCT = { id: 'd1', name: 'Customer portal', active: true };
+const MEAN = { kind: 'mean' as const, sources: [] };
+
+describe('metricSource', () => {
+  it("a project's metric", () => {
+    expect(metricSource({ project: PROJECT, product: null, derivation: null })).toBe('project');
+  });
+
+  it("a product's metric", () => {
+    expect(metricSource({ project: null, product: PRODUCT, derivation: null })).toBe('product');
+  });
+
+  it('a derived metric', () => {
+    expect(metricSource({ project: null, product: null, derivation: MEAN })).toBe('derivation');
+  });
+
+  it('a custom metric', () => {
+    expect(metricSource({ project: null, product: null, derivation: null })).toBe('custom');
+  });
+});
 
 describe('metricLabel', () => {
   it('the label for a project', () => {

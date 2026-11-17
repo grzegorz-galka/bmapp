@@ -206,6 +206,8 @@ describe("a project's page", () => {
 
     await user.click(screen.getByRole('button', { name: en.projectsAndProducts.detail.addMetric }));
     const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('radio', { name: SCOPE_TYPE.name });
+    await user.click(within(dialog).getByRole('button', { name: en.createMetric.next }));
     await user.type(within(dialog).getByLabelText(en.metrics.nameLabel), 'Scope change');
     // Offered to show it, but hidden as it arrives; never derived.
     expect(within(dialog).getByRole('switch')).toBeChecked();
@@ -242,9 +244,8 @@ describe("a project's page", () => {
 
     await user.click(screen.getByRole('button', { name: en.projectsAndProducts.detail.addMetric }));
     const dialog = await screen.findByRole('dialog');
-    const type = within(dialog).getByLabelText(en.metrics.typeLabel);
-    await waitFor(() => expect(type).toBeEnabled());
-    await user.selectOptions(type, SCOPE_TYPE.name);
+    await user.click(await within(dialog).findByRole('radio', { name: SCOPE_TYPE.name }));
+    await user.click(within(dialog).getByRole('button', { name: en.createMetric.next }));
     // The type's name, editable; its definition in place of the fields.
     expect(within(dialog).getByLabelText(en.metrics.nameLabel)).toHaveValue('Scope change');
     expect(within(dialog).queryByLabelText(en.metrics.unitLabel)).not.toBeInTheDocument();
@@ -284,12 +285,38 @@ describe("a project's page", () => {
 
     await user.click(screen.getByRole('button', { name: en.projectsAndProducts.detail.addMetric }));
     const dialog = await screen.findByRole('dialog');
-    const type = within(dialog).getByLabelText(en.metrics.typeLabel);
-    await waitFor(() => expect(type).toBeEnabled());
-    expect(type).toHaveValue('');
+    const none = await within(dialog).findByRole('radio', { name: en.createMetric.noType });
+    expect(none).toBeChecked();
+    await user.click(within(dialog).getByRole('button', { name: en.createMetric.next }));
     expect(within(dialog).getByLabelText(en.metrics.unitLabel)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(en.metrics.decimalsLabel)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(en.metrics.directionLabel)).toBeInTheDocument();
+  });
+
+  it("the project page's dialog skips the source", async () => {
+    const user = userEvent.setup();
+    await renderProject();
+
+    await user.click(screen.getByRole('button', { name: en.projectsAndProducts.detail.addMetric }));
+    const dialog = within(await screen.findByRole('dialog', { name: en.metrics.create }));
+
+    expect(
+      dialog.getByText(
+        en.createMetric.step
+          .replace('{{step}}', '2')
+          .replace('{{name}}', en.createMetric.step_type),
+      ),
+    ).toBeInTheDocument();
+    expect(dialog.getByText('Source: Project PRJ-042')).toBeInTheDocument();
+    // Not changeable: no source to choose and no way back to that step.
+    expect(
+      dialog.queryByRole('radio', { name: en.createMetric.source_custom }),
+    ).not.toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: en.createMetric.back })).not.toBeInTheDocument();
+    await dialog.findByRole('radio', { name: SCOPE_TYPE.name });
+    await user.click(dialog.getByRole('button', { name: en.createMetric.next }));
+    await user.click(dialog.getByRole('button', { name: en.createMetric.back }));
+    expect(dialog.queryByRole('button', { name: en.createMetric.back })).not.toBeInTheDocument();
   });
 
   it('an unlinked metric still takes thresholds', async () => {

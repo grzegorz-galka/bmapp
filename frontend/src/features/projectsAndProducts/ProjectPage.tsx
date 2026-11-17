@@ -61,7 +61,7 @@ export function ProjectPage() {
           )}
           <DetailMetrics
             teamId={teamId}
-            parent={{ project_id: found.id }}
+            source={{ kind: 'project', id: found.id, code: found.code }}
             metrics={metrics.filter((metric) => metric.project?.id === found.id)}
             members={team.members}
             groups={groups}

@@ -369,3 +369,44 @@ export function ValueIcon({ icon, ...props }: IconProps & { icon: ValueIconCode 
   const Icon = VALUE_ICONS[icon];
   return <Icon data-icon={icon} {...props} />;
 }
+
+/** A project's metric: a briefcase. */
+export function ProjectIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="3.5" y="7.5" width="17" height="12" rx="2" />
+      <path d="M9 7.5V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5v2M3.5 13h17" />
+    </Glyph>
+  );
+}
+
+/** A product's metric: a box. */
+export function ProductIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" />
+    </Glyph>
+  );
+}
+
+/** A derived metric: a sigma. */
+export function DerivedIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M17 5H7l6 7-6 7h10" />
+    </Glyph>
+  );
+}
+
+/**
+ * A custom metric: one slider, a number the team sets itself. Not a pencil,
+ * which would read as the ✎ marking a colour set by hand.
+ */
+export function CustomIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M4 12h3.5M12.5 12H20" />
+      <circle cx="10" cy="12" r="2.5" />
+    </Glyph>
+  );
+}

@@ -173,6 +173,8 @@ test('a leader appoints a deputy who configures the board, then revokes them', a
   await page.goto(`/teams/${team.id}/metrics`);
   await page.getByRole('button', { name: en.metrics.create }).click();
   const dialog = page.getByRole('dialog', { name: en.metrics.create });
+  await dialog.getByRole('button', { name: en.createMetric.next, exact: true }).click();
+  await dialog.getByRole('button', { name: en.createMetric.next, exact: true }).click();
   await dialog.getByLabel(en.metrics.nameLabel).fill('Lead time');
   await dialog.getByLabel(en.metrics.unitLabel).fill('days');
   await dialog.getByLabel(en.metrics.decimalsLabel).fill('1');

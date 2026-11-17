@@ -8,6 +8,7 @@ import { describeFailure, isNotFound } from '../../i18n/apiErrors';
 import { useFormat } from '../../i18n/format';
 import { BackLink } from '../../components/BackLink';
 import { CalendarIcon, SettingsIcon } from '../../components/icons';
+import { SourceIcon } from '../../components/SourceIcon';
 import { useHere } from '../../components/origin';
 import { useAuth } from '../auth/AuthProvider';
 import { useIsAdmin } from '../auth/useCurrentUser';
@@ -560,6 +561,7 @@ function Tile({
       >
         {t('board.details')}
       </button>
+      <SourceIcon metric={metric} />
     </li>
   );
 }

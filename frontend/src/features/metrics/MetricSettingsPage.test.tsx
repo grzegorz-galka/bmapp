@@ -194,6 +194,19 @@ async function renderSettings(
   });
 }
 
+/**
+ * Opens "Create new metric" and goes through the guided dialog to its details
+ * step: a custom metric with no type. `CreateMetricDialog.test.tsx` covers the steps.
+ */
+async function openDetails(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: en.metrics.create }));
+  const dialog = within(screen.getByRole('dialog', { name: en.metrics.create }));
+  await user.click(dialog.getByRole('button', { name: en.createMetric.next }));
+  await dialog.findByRole('radio', { name: en.createMetric.noType });
+  await user.click(dialog.getByRole('button', { name: en.createMetric.next }));
+  return dialog;
+}
+
 describe('the metric settings page', () => {
   it('lists each metric under its group with its direction, unit and the threshold in force', async () => {
     await renderSettings();
@@ -266,8 +279,7 @@ describe('the metric settings page', () => {
     const user = userEvent.setup();
     await renderSettings();
 
-    await user.click(screen.getByRole('button', { name: en.metrics.create }));
-    const dialog = within(screen.getByRole('dialog', { name: en.metrics.create }));
+    const dialog = await openDetails(user);
     await user.type(dialog.getByLabelText(en.metrics.nameLabel), 'Open bugs');
     await user.type(dialog.getByLabelText(en.metrics.unitLabel), 'pcs');
     await user.selectOptions(dialog.getByLabelText(en.metrics.directionLabel), 'lower_is_better');
@@ -305,8 +317,7 @@ describe('the metric settings page', () => {
     const user = userEvent.setup();
     await renderSettings();
 
-    await user.click(screen.getByRole('button', { name: en.metrics.create }));
-    const dialog = within(screen.getByRole('dialog', { name: en.metrics.create }));
+    const dialog = await openDetails(user);
     const hidden = dialog.getByRole('switch', { name: en.metrics.hidden });
     expect(hidden).not.toBeChecked();
     expect(hidden).toHaveAccessibleDescription(en.metrics.hiddenHint);
@@ -358,8 +369,7 @@ describe('the metric settings page', () => {
     const user = userEvent.setup();
     await renderSettings();
 
-    await user.click(screen.getByRole('button', { name: en.metrics.create }));
-    const dialog = within(screen.getByRole('dialog', { name: en.metrics.create }));
+    const dialog = await openDetails(user);
     await user.type(dialog.getByLabelText(en.metrics.nameLabel), 'revenue');
     await user.click(dialog.getByRole('button', { name: en.metrics.add }));
 
@@ -371,8 +381,7 @@ describe('the metric settings page', () => {
     const user = userEvent.setup();
     await renderSettings();
 
-    await user.click(screen.getByRole('button', { name: en.metrics.create }));
-    const dialog = within(screen.getByRole('dialog', { name: en.metrics.create }));
+    const dialog = await openDetails(user);
     await user.type(dialog.getByLabelText(en.metrics.nameLabel), 'Open bugs');
     await user.click(dialog.getByRole('button', { name: en.metrics.cancel }));
 
@@ -735,17 +744,22 @@ function optionNames(select: HTMLElement): string[] {
     .map((option) => option.textContent ?? '');
 }
 
+/** Opens "Create new metric" at its type step, for a custom metric. */
 async function openCreate(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: en.metrics.create }));
-  const dialog = screen.getByRole('dialog', { name: en.metrics.create });
-  const type = within(dialog).getByLabelText(en.metrics.typeLabel);
-  await within(type).findByRole('option', { name: 'Availability' });
-  return { dialog: within(dialog), type };
+  const dialog = within(screen.getByRole('dialog', { name: en.metrics.create }));
+  await user.click(dialog.getByRole('button', { name: en.createMetric.next }));
+  await dialog.findByRole('radio', { name: 'Availability' });
+  return dialog;
 }
 
+/*
+ * The type step's own scenarios are in CreateMetricDialog.test.tsx; these are
+ * the settings page's half of creating a metric linked to a type.
+ */
 describe('creating a metric from a metric type', () => {
-  it('a metric is created from a type in the dialog', async () => {
-    // Scenario: A metric is created from a type in the dialog.
+  it('creates a linked metric under its own name', async () => {
+    // Scenario: A linked metric under its own name.
     serve((url) => {
       if (url !== `/api/teams/${TEAM_ID}/metrics`) return undefined;
       metrics = [...metrics, LINKED];
@@ -754,71 +768,37 @@ describe('creating a metric from a metric type', () => {
     const user = userEvent.setup();
     await renderSettings();
 
-    const { dialog, type } = await openCreate(user);
-    await user.selectOptions(type, 'type-availability');
-    // The name is the type's and stays editable; what the type defines is shown, not asked.
-    expect(dialog.getByLabelText(en.metrics.nameLabel)).toHaveValue('Availability');
-    for (const label of [
-      en.metrics.unitLabel,
-      en.metrics.decimalsLabel,
-      en.metrics.directionLabel,
-    ]) {
-      expect(dialog.queryByLabelText(label)).not.toBeInTheDocument();
-    }
-    const summary = dialog.getByText(/^From the type:/).textContent?.replace(/\u00a0/g, ' ');
-    expect(summary).toBe(
-      `From the type: ${en.direction.higher_is_better} · % · Decimals: 2 · Target value 100.00 % · green −5% · amber −10%`,
-    );
+    const dialog = await openCreate(user);
+    await user.click(dialog.getByRole('radio', { name: 'Availability' }));
+    await user.click(dialog.getByRole('button', { name: en.createMetric.next }));
+    const name = dialog.getByLabelText(en.metrics.nameLabel);
+    await user.clear(name);
+    await user.type(name, 'Availability (prod)');
     await user.selectOptions(dialog.getByLabelText(en.metrics.groupLabel), 'Operations');
     await user.click(dialog.getByRole('button', { name: en.metrics.add }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(writes()[0]?.[0]).toBe(`/api/teams/${TEAM_ID}/metrics`);
     expect(lastBody()).toEqual({
       metric_type_id: 'type-availability',
-      name: 'Availability',
+      name: 'Availability (prod)',
       group_id: OPERATIONS.id,
       owner_employee_id: null,
       hidden: false,
     });
-    expect(await screen.findByText(/Metric type: Availability/)).toBeInTheDocument();
-  });
-
-  it('creates a linked metric under its own name', async () => {
-    // Scenario: A linked metric under its own name.
-    const user = userEvent.setup();
-    await renderSettings();
-
-    const { dialog, type } = await openCreate(user);
-    await user.selectOptions(type, 'type-availability');
-    const name = dialog.getByLabelText(en.metrics.nameLabel);
-    await user.clear(name);
-    await user.type(name, 'Availability (prod)');
-    await user.click(dialog.getByRole('button', { name: en.metrics.add }));
-
-    expect(lastBody()).toMatchObject({
-      metric_type_id: 'type-availability',
-      name: 'Availability (prod)',
-    });
-  });
-
-  it('retired types are not offered', async () => {
-    // Scenario: Retired types are not offered.
-    const user = userEvent.setup();
-    await renderSettings();
-
-    const { type } = await openCreate(user);
-
-    expect(optionNames(type)).toEqual([en.metrics.noType, 'Availability', 'Uptime']);
   });
 
   it('defines the metric itself again when the type is cleared', async () => {
     const user = userEvent.setup();
     await renderSettings();
 
-    const { dialog, type } = await openCreate(user);
-    await user.selectOptions(type, 'type-availability');
-    await user.selectOptions(type, '');
+    const dialog = await openCreate(user);
+    await user.click(dialog.getByRole('radio', { name: 'Availability' }));
+    await user.click(dialog.getByRole('button', { name: en.createMetric.next }));
+    expect(dialog.queryByLabelText(en.metrics.unitLabel)).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: en.createMetric.back }));
+    await user.click(dialog.getByRole('radio', { name: en.createMetric.noType }));
+    await user.click(dialog.getByRole('button', { name: en.createMetric.next }));
+    await user.type(dialog.getByLabelText(en.metrics.nameLabel), 'Availability');
     await user.type(dialog.getByLabelText(en.metrics.unitLabel), '%');
     await user.click(dialog.getByRole('button', { name: en.metrics.add }));
 
@@ -838,12 +818,16 @@ describe('creating a metric from a metric type', () => {
     const user = userEvent.setup();
     await renderSettings();
 
-    const { dialog, type } = await openCreate(user);
-    await user.selectOptions(type, 'type-availability');
+    const dialog = await openCreate(user);
+    await user.click(dialog.getByRole('radio', { name: 'Availability' }));
+    await user.click(dialog.getByRole('button', { name: en.createMetric.next }));
     await user.click(dialog.getByRole('button', { name: en.metrics.add }));
 
+    // Back on the type step, which holds the field the refusal names.
     expect(await dialog.findByRole('alert')).toHaveTextContent(en.errors['metric_type.retired']);
-    expect(type).toHaveAttribute('aria-invalid', 'true');
+    const types = dialog.getByRole('radiogroup', { name: en.createMetric.typeLegend });
+    expect(types).toHaveAttribute('aria-invalid', 'true');
+    expect(dialog.getByRole('radio', { name: 'Availability' })).toBeChecked();
     expect(screen.getByRole('dialog', { name: en.metrics.create })).toBeInTheDocument();
   });
 });
@@ -1406,11 +1390,18 @@ describe('the settings page follows the one button scheme', () => {
 
     await user.click(screen.getByRole('button', { name: en.metrics.create }));
     const dialog = within(screen.getByRole('dialog', { name: en.metrics.create }));
+    // Moving on is each step's default; the last step's is creating the metric.
+    expect(dialog.getByRole('button', { name: en.createMetric.next })).toHaveClass(DEFAULT);
+    await user.click(dialog.getByRole('button', { name: en.createMetric.next }));
+    await dialog.findByRole('radio', { name: en.createMetric.noType });
+    await user.click(dialog.getByRole('button', { name: en.createMetric.next }));
 
     expect(dialog.getByRole('button', { name: en.metrics.add })).toHaveClass(DEFAULT);
-    const cancel = dialog.getByRole('button', { name: en.metrics.cancel });
-    expect(cancel).toHaveClass(BUTTON);
-    expect(cancel).not.toHaveClass(DEFAULT);
+    for (const name of [en.metrics.cancel, en.createMetric.back]) {
+      const other = dialog.getByRole('button', { name });
+      expect(other).toHaveClass(BUTTON);
+      expect(other).not.toHaveClass(DEFAULT);
+    }
   });
 
   it('Actions on different pages look alike', async () => {
@@ -1588,7 +1579,7 @@ describe('a metric’s derivation on the settings page', () => {
 
     await user.click(screen.getByRole('button', { name: en.metrics.create }));
     const dialog = within(screen.getByRole('dialog', { name: en.metrics.create }));
-    await user.type(dialog.getByLabelText(en.metrics.nameLabel), 'OTIF E: CKI-P');
+    await user.click(dialog.getByRole('radio', { name: en.createMetric.source_derivation }));
     await user.selectOptions(dialog.getByLabelText(en.metrics.derivationKindLabel), 'mean');
     await user.click(dialog.getByRole('button', { name: en.metrics.addSource }));
     const team = dialog.getByLabelText('Source 1: team');
@@ -1600,13 +1591,18 @@ describe('a metric’s derivation on the settings page', () => {
     await within(source).findByRole('option', { name: 'OTIF-Etap' });
     expect(within(source).queryByRole('option', { name: 'Revenue' })).not.toBeInTheDocument();
     await user.selectOptions(source, OTIF_ETAP.id);
+    await user.click(dialog.getByRole('button', { name: en.createMetric.next }));
+    await dialog.findByRole('radio', { name: en.createMetric.noType });
+    await user.click(dialog.getByRole('button', { name: en.createMetric.next }));
+    await user.type(dialog.getByLabelText(en.metrics.nameLabel), 'OTIF E: CKI-P');
     await user.click(dialog.getByRole('button', { name: en.metrics.add }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // The unit and decimals are the lone source's, pre-filled.
     expect(lastBody()).toEqual({
       name: 'OTIF E: CKI-P',
-      unit: '',
-      decimals: 0,
+      unit: 'mln zł',
+      decimals: 1,
       direction: 'higher_is_better',
       group_id: null,
       owner_employee_id: null,
@@ -2098,5 +2094,106 @@ describe("a metric's controls are in a fixed order", () => {
     for (const name of ['Revenue', 'Open bugs', 'Availability']) {
       expect(controlsOf(name)).toEqual([en.metrics.history]);
     }
+  });
+});
+
+// Requirement: A metric shows its source (metrics).
+describe("a metric's source icon on the settings page", () => {
+  const PLATFORM = { id: TEAM_ID, name: 'Platform' };
+  const SOURCE_TEAMS = [
+    {
+      id: TEAM_ID,
+      name: 'Platform',
+      board: TEAM.board,
+      leader: { id: 'emp-anna', email: LEADER, display_name: 'Anna Nowak' },
+      member_count: 2,
+    },
+  ];
+  const LEAD_TIME = metric({ id: 'metric-lead', name: 'Lead time', group: null });
+  const BPW = metric({ id: 'metric-bpw', name: 'OTIF E: BPW', group: null });
+  const CKBIR = metric({ id: 'metric-ckbir', name: 'OTIF E: CKBiR', group: null });
+
+  function source(of: Metric) {
+    return {
+      team: PLATFORM,
+      metric: { id: of.id, name: of.name, project: null, product: null },
+      weight: null,
+    };
+  }
+
+  /** Every team is served as Platform alone; writes answer with `write`. */
+  function serveSources(write: (url: string, init: RequestInit) => Response | undefined) {
+    serve(write);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init: RequestInit = {}) => {
+      if ((init.method ?? 'GET') === 'GET' && url.endsWith('/api/teams')) {
+        return Promise.resolve(jsonResponse(SOURCE_TEAMS));
+      }
+      return base(url, init) as Promise<Response>;
+    });
+  }
+
+  /** The settings frame of a metric, by the name it opens with. */
+  function frameOf(name: string): HTMLElement {
+    const frame = screen
+      .getAllByRole('listitem')
+      .find((item) => item.querySelector('span')?.textContent?.startsWith(name));
+    if (!frame) throw new Error(`No frame for ${name}`);
+    return frame;
+  }
+
+  it('a derived metric on the settings page', async () => {
+    metrics = [
+      { ...LEAD_TIME, derivation: { kind: 'mean', sources: [source(BPW), source(CKBIR)] } },
+      BPW,
+      CKBIR,
+    ];
+    serveSources(() => undefined);
+    await renderSettings();
+
+    const frame = frameOf('Lead time');
+    const icon = within(frame).getByRole('img', { name: en.sourceIcon.derivation });
+    expect(icon).toHaveAttribute('title', en.sourceIcon.derivation);
+    // Drawn in the corner, last in the frame, so the frame is read first.
+    expect(frame.lastElementChild).toBe(icon);
+    expect(within(frameOf('OTIF E: BPW')).getByRole('img', { name: en.sourceIcon.custom })).toBe(
+      frameOf('OTIF E: BPW').lastElementChild,
+    );
+  });
+
+  it('the icon follows a derivation set later', async () => {
+    metrics = [LEAD_TIME, BPW];
+    serveSources((url, init) => {
+      if (url.endsWith(`/metrics/${LEAD_TIME.id}`) && init.method === 'PATCH') {
+        metrics = [{ ...LEAD_TIME, derivation: { kind: 'mean', sources: [source(BPW)] } }, BPW];
+        return jsonResponse(metrics[0]);
+      }
+      return undefined;
+    });
+    const user = userEvent.setup();
+    await renderSettings();
+    expect(
+      within(frameOf('Lead time')).getByRole('img', { name: en.sourceIcon.custom }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Edit: Lead time' }));
+    const form = within(frameOf('Lead time'));
+    await user.selectOptions(form.getByLabelText(en.metrics.derivationKindLabel), 'mean');
+    await user.click(form.getByRole('button', { name: en.metrics.addSource }));
+    const picked = form.getByLabelText('Source 1: metric');
+    await user.selectOptions(picked, await within(picked).findByRole('option', { name: BPW.name }));
+    await user.click(form.getByRole('button', { name: en.metrics.save }));
+
+    expect(lastBody()).toMatchObject({
+      derivation: { kind: 'mean', sources: [{ team_id: TEAM_ID, metric_id: BPW.id }] },
+    });
+    await waitFor(() =>
+      expect(
+        within(frameOf('Lead time')).getByRole('img', { name: en.sourceIcon.derivation }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      within(frameOf('Lead time')).queryByRole('img', { name: en.sourceIcon.custom }),
+    ).not.toBeInTheDocument();
   });
 });

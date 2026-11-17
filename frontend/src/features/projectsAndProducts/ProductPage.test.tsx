@@ -5,7 +5,7 @@
  * page shows a linked metric's type" in specs/projects-and-products/spec.md.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
 import { ProductPage } from './ProductPage';
@@ -137,13 +137,12 @@ describe("a product's page", () => {
     await renderProduct('en', LEADER);
 
     await user.click(screen.getByRole('button', { name: en.projectsAndProducts.detail.addMetric }));
-    const dialog = await screen.findByRole('dialog');
-    const type = within(dialog).getByLabelText(en.metrics.typeLabel);
-    await waitFor(() => expect(type).toBeEnabled());
-    const offered = within(type)
-      .getAllByRole('option')
-      .map((option) => option.textContent);
-    expect(offered).toEqual([en.metrics.noType, 'NPS']);
+    const dialog = within(await screen.findByRole('dialog'));
+    await dialog.findByRole('radio', { name: 'NPS' });
+    expect(dialog.getByText('Source: Product Customer portal')).toBeInTheDocument();
+    expect(dialog.getByRole('radio', { name: en.createMetric.noType })).toBeInTheDocument();
+    expect(dialog.queryByRole('radio', { name: 'Legacy uptime' })).not.toBeInTheDocument();
+    expect(dialog.getAllByRole('radio')).toHaveLength(2);
   });
 
   it('a linked metric on the product page', async () => {

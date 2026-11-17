@@ -103,6 +103,12 @@
   cursor: grab;
 }
 
+/* A metric's box leaves room at its bottom for its source icon's corner. */
+.withSource {
+  position: relative;
+  padding-bottom: var(--sp-6);
+}
+
 /* A metric's box leaves room at its top for the handle it is dragged by. */
 .withHandle {
   position: relative;

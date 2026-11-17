@@ -160,7 +160,9 @@ function moved<T>(items: T[], from: number, to: number): T[] {
  * The kind, then the ordered sources, each a team and then a metric of that
  * team's board. `metricId` is the metric being changed, never offered as its
  * own source; `stopped` says a save was held back by the editor's own checks:
- * a source without its metric, or a weight that is not a number.
+ * a source without its metric, or a weight that is not a number. Without
+ * `offerNone`, as where a derivation was chosen as the metric's source, a kind
+ * must be chosen and "not derived" is not offered.
  */
 export function DerivationEditor({
   idPrefix,
@@ -170,6 +172,7 @@ export function DerivationEditor({
   onChange,
   error,
   stopped,
+  offerNone = true,
 }: {
   idPrefix: string;
   teamId: string;
@@ -178,6 +181,7 @@ export function DerivationEditor({
   onChange: (draft: DerivationDraft) => void;
   error: Error | null;
   stopped: boolean;
+  offerNone?: boolean;
 }) {
   const { t } = useTranslation();
   const format = useFormat();
@@ -212,7 +216,13 @@ export function DerivationEditor({
             onChange(withKind(value, (event.target.value || null) as DerivationKind | null))
           }
         >
-          <option value="">{t('metrics.derivationNone')}</option>
+          {offerNone ? (
+            <option value="">{t('metrics.derivationNone')}</option>
+          ) : (
+            <option value="" disabled>
+              {t('createMetric.chooseKind')}
+            </option>
+          )}
           {DERIVATION_KINDS.map((kind) => (
             <option key={kind} value={kind}>
               {t(`metrics.kind_${kind}`)}

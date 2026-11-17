@@ -59,7 +59,7 @@ export function ProductPage() {
           )}
           <DetailMetrics
             teamId={teamId}
-            parent={{ product_id: found.id }}
+            source={{ kind: 'product', id: found.id, name: found.name }}
             metrics={metrics.filter((metric) => metric.product?.id === found.id)}
             members={team.members}
             groups={groups}

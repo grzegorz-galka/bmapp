@@ -1,25 +1,20 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 import type { MetricGroup } from '../../api/metrics';
 import type { Member } from '../../api/teams';
 import { isNotFound } from '../../i18n/apiErrors';
-import { useFormat } from '../../i18n/format';
 import { useAuth } from '../auth/AuthProvider';
 import { useIsAdmin } from '../auth/useCurrentUser';
 import { teamAuthority } from '../teams/teamAuthority';
 import { useTeam } from '../teams/useTeams';
 import { ArrangedMetrics, GroupNameDialog } from './ArrangedMetrics';
-import { MetricForm, toMetricCreate, type MetricDraft } from './MetricForm';
-import { NO_DERIVATION, toDerivationWrite, type DerivationDraft } from './DerivationEditor';
-import { Modal } from '../../components/Modal';
+import { CreateMetricDialog } from './CreateMetricDialog';
 import { FolderIcon, PlusIcon } from '../../components/icons';
 import { BackLink } from '../../components/BackLink';
-import { useAddMetric, useMetricGroups, useMetrics } from './useMetrics';
-import { useMetricTypes } from '../metricTypes/useMetricTypes';
+import { useMetricGroups, useMetrics } from './useMetrics';
 import controls from '../../styles/controls.module.css';
 import teamStyles from '../teams/teams.module.css';
-import meetingStyles from '../meetings/meetings.module.css';
 import styles from './metrics.module.css';
 
 export function MetricSettingsPage() {
@@ -84,16 +79,6 @@ export function MetricSettingsPage() {
   );
 }
 
-const BLANK_METRIC: MetricDraft = {
-  name: '',
-  unit: '',
-  decimals: 0,
-  direction: 'higher_is_better',
-  group_id: null,
-  owner_employee_id: null,
-  hidden: false,
-};
-
 type Adding = 'none' | 'create' | 'group';
 
 /**
@@ -136,77 +121,5 @@ function AddMetric({
       )}
       {adding === 'group' && <GroupNameDialog teamId={teamId} onClose={close} />}
     </>
-  );
-}
-
-/** The project or product a new metric belongs to, if any; at most one is set. */
-export type MetricParentWrite = Pick<MetricDraft, 'project_id' | 'product_id'>;
-
-/**
- * The dialog that types a new metric in. On the settings page it adds one of
- * the board's own, optionally from a metric type; given a `parent`, it adds
- * the metric to that project or product, where it arrives hidden on the board
- * unless the form shows it and is never derived. Both offer a metric type.
- */
-export function CreateMetricDialog({
-  teamId,
-  members,
-  groups,
-  onClose,
-  parent,
-}: {
-  teamId: string;
-  members: Member[];
-  groups: MetricGroup[];
-  onClose: () => void;
-  parent?: MetricParentWrite;
-}) {
-  const { t } = useTranslation();
-  const format = useFormat();
-  const addMetric = useAddMetric(teamId);
-  // Only the active types are offered; a retired one cannot be chosen.
-  const catalogue = useMetricTypes();
-  const active = catalogue.data?.filter((type) => !type.retired);
-  const [draft, setDraft] = useState<MetricDraft>(() =>
-    parent ? { ...BLANK_METRIC, ...parent, hidden: true } : BLANK_METRIC,
-  );
-  const [derivation, setDerivation] = useState<DerivationDraft>(NO_DERIVATION);
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    // Sent only when there is one: a metric is typed in unless it says otherwise.
-    const derived = parent ? null : toDerivationWrite(derivation, format);
-    // A rejection keeps the dialog open with what was typed.
-    const metric = toMetricCreate(draft);
-    addMetric.mutate(derived ? { ...metric, derivation: derived } : metric, { onSuccess: onClose });
-  }
-
-  return (
-    <Modal labelledBy="new-metric-heading" onClose={onClose}>
-      <section className={styles.dialogBody}>
-        <h2
-          id="new-metric-heading"
-          className={`${meetingStyles.subheading} ${styles.dialogHeading}`}
-        >
-          {t('metrics.create')}
-        </h2>
-        <MetricForm
-          idPrefix="new-metric"
-          draft={draft}
-          onChange={setDraft}
-          onSubmit={handleSubmit}
-          onCancel={onClose}
-          members={members}
-          groups={groups}
-          error={addMetric.error}
-          submitLabel={addMetric.isPending ? t('metrics.adding') : t('metrics.add')}
-          pending={addMetric.isPending}
-          offerHidden
-          // A project's or product's metric is never derived.
-          derivation={parent ? undefined : { teamId, value: derivation, onChange: setDerivation }}
-          typeChoice={{ types: active, failed: catalogue.isError }}
-        />
-      </section>
-    </Modal>
   );
 }

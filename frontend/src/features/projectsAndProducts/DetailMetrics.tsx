@@ -3,8 +3,9 @@
  * name, with its latest value and that value's status, a sparkline from its
  * trend, and whether the board shows it. Whoever configures the board adds,
  * edits, shows or hides, thresholds, retires and deletes them here with the
- * settings page's own dialog and threshold form; a metric of a project or
- * product is never derived, so no derivation is offered.
+ * settings page's own create dialog, its source fixed to this project or
+ * product, and threshold form; a metric of a project or product is never
+ * derived, so no derivation is offered.
  */
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -26,7 +27,7 @@ import { Sparkline } from '../board/Sparkline';
 import { describeThreshold, StatusBadge } from '../metrics/display';
 import { HiddenSwitch, MetricForm, type MetricDraft } from '../metrics/MetricForm';
 import { BoardThresholdDialog, BoardThresholdHistory } from '../metrics/MetricRow';
-import { CreateMetricDialog, type MetricParentWrite } from '../metrics/MetricSettingsPage';
+import { CreateMetricDialog, type FixedSource } from '../metrics/CreateMetricDialog';
 import { useChangeMetric, useDeleteMetric, useTrend } from '../metrics/useMetrics';
 import controls from '../../styles/controls.module.css';
 import teamStyles from '../teams/teams.module.css';
@@ -41,7 +42,7 @@ export function latestPoint(points: TrendPoint[]): TrendPoint | undefined {
 
 export function DetailMetrics({
   teamId,
-  parent,
+  source,
   metrics,
   members,
   groups,
@@ -49,7 +50,8 @@ export function DetailMetrics({
   mayConfigure,
 }: {
   teamId: string;
-  parent: MetricParentWrite;
+  /** This project or product: the create dialog's source, not changeable here. */
+  source: FixedSource;
   /** The board's metrics that belong to this project or product. */
   metrics: Metric[];
   members: Member[];
@@ -100,7 +102,7 @@ export function DetailMetrics({
           teamId={teamId}
           members={members}
           groups={groups}
-          parent={parent}
+          fixedSource={source}
           onClose={() => setAdding(false)}
         />
       )}
