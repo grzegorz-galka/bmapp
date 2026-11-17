@@ -50,6 +50,9 @@ export async function apiAs(request: APIRequestContext, email: string) {
         comment: null,
         reason,
       }),
+    /** An administrator's call: a metric type in the company-wide catalogue. */
+    addMetricType: (metricType: Record<string, unknown>) =>
+      call<{ id: string; name: string }>('post', '/metric-types', metricType),
     addProject: (teamId: string, project: Record<string, unknown>) =>
       call<{ id: string; code: string }>('post', `/teams/${teamId}/projects`, project),
     raiseTask: (teamId: string, task: Record<string, unknown>) =>

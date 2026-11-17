@@ -1,17 +1,22 @@
 /**
  * A product's page: the scenario "The Jira link opens the board" of "A
- * project's or product's page" in specs/projects-and-products/spec.md.
+ * project's or product's page", and the product scenarios of "The project's
+ * or product's page offers a metric type" and "The project's or product's
+ * page shows a linked metric's type" in specs/projects-and-products/spec.md.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
 import { ProductPage } from './ProductPage';
 import { renderWithLanguage } from '../../test/render';
 import { en } from '../../i18n/en';
 import { pl } from '../../i18n/pl';
 import type { Language } from '../../i18n/languages';
+import type { Metric } from '../../api/metrics';
+import type { MetricType } from '../../api/metricTypes';
 import type { Product } from '../../api/products';
-import { jsonResponse, MEMBER, TEAM, TEAM_ID } from '../board/boardFixture';
+import { jsonResponse, LEADER, MEMBER, TEAM, TEAM_ID } from '../board/boardFixture';
 
 const JIRA = 'https://jira.example.com/secure/RapidBoard.jspa?rapidView=17';
 
@@ -24,16 +29,61 @@ const PRODUCT: Product = {
   active: true,
 };
 
+function metricType(overrides: Partial<MetricType>): MetricType {
+  return {
+    id: 'type-nps',
+    name: 'NPS',
+    unit: '',
+    decimals: 0,
+    direction: 'higher_is_better',
+    retired: false,
+    threshold: null,
+    linked_metrics: 0,
+    ...overrides,
+  };
+}
+
+const TYPES = [
+  metricType({}),
+  metricType({ id: 'type-legacy', name: 'Legacy uptime', unit: '%', retired: true }),
+];
+
+/** The product's metric "NPS", linked to the type of that name. */
+const NPS: Metric = {
+  id: 'metric-nps',
+  team_id: TEAM_ID,
+  metric_type: { id: 'type-nps', name: 'NPS' },
+  name: 'NPS',
+  unit: '',
+  decimals: 0,
+  direction: 'higher_is_better',
+  group: null,
+  position: 0,
+  owner: null,
+  retired: false,
+  hidden: true,
+  derivation: null,
+  project: null,
+  product: { id: 'prod-1', name: 'Customer portal', active: true },
+  threshold: null,
+};
+
 const fetchMock = vi.fn();
 let product: Product;
+let metrics: Metric[];
 
 beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
   fetchMock.mockReset();
   product = PRODUCT;
+  metrics = [];
   fetchMock.mockImplementation((url: string) => {
     if (url.endsWith('/metric-groups')) return Promise.resolve(jsonResponse([]));
-    if (url.endsWith('/metrics')) return Promise.resolve(jsonResponse([]));
+    if (url.endsWith('/metric-types')) return Promise.resolve(jsonResponse(TYPES));
+    if (url.endsWith('/trend')) {
+      return Promise.resolve(jsonResponse({ metric: NPS, points: [], corrections: [] }));
+    }
+    if (url.endsWith('/metrics')) return Promise.resolve(jsonResponse(metrics));
     if (url.endsWith(`/products/${PRODUCT.id}`)) return Promise.resolve(jsonResponse(product));
     return Promise.resolve(jsonResponse(TEAM));
   });
@@ -43,13 +93,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function renderProduct(language: Language = 'en') {
+async function renderProduct(language: Language = 'en', email = MEMBER) {
   await renderWithLanguage(
     <Routes>
       <Route path="/teams/:teamId/products/:productId" element={<ProductPage />} />
     </Routes>,
     language,
-    { route: `/teams/${TEAM_ID}/products/${PRODUCT.id}`, auth: { email: MEMBER } },
+    { route: `/teams/${TEAM_ID}/products/${PRODUCT.id}`, auth: { email } },
   );
   await screen.findByRole('heading', { name: 'Customer portal', level: 1 });
 }
@@ -80,5 +130,36 @@ describe("a product's page", () => {
       `/teams/${TEAM_ID}/projects-and-products`,
     );
     expect(within(document.body).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('retired types are not offered on the product page', async () => {
+    const user = userEvent.setup();
+    await renderProduct('en', LEADER);
+
+    await user.click(screen.getByRole('button', { name: en.projectsAndProducts.detail.addMetric }));
+    const dialog = await screen.findByRole('dialog');
+    const type = within(dialog).getByLabelText(en.metrics.typeLabel);
+    await waitFor(() => expect(type).toBeEnabled());
+    const offered = within(type)
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+    expect(offered).toEqual([en.metrics.noType, 'NPS']);
+  });
+
+  it('a linked metric on the product page', async () => {
+    metrics = [NPS];
+    await renderProduct('en', LEADER);
+
+    const list = screen.getByRole('list', { name: en.projectsAndProducts.detail.metricsHeading });
+    const row = await within(list).findByRole('listitem');
+    expect(row).toHaveTextContent('Metric type: NPS');
+    expect(within(row).getByRole('link', { name: en.nav.metricTypes })).toHaveAttribute(
+      'href',
+      '/metric-types',
+    );
+    expect(within(row).getByRole('button', { name: 'Threshold history: NPS' })).toBeVisible();
+    expect(
+      within(row).queryByRole('button', { name: 'Change threshold: NPS' }),
+    ).not.toBeInTheDocument();
   });
 });

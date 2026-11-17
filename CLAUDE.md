@@ -395,7 +395,8 @@ list (not from the board: they belong to the team), with a page each at
 `/teams/:teamId/products/:productId` that shows the metrics by their bare names
 with latest value and trend. A project's or product's metric is a board's own
 metric with `metrics.project_id` or `product_id` (a composite foreign key keeps
-it on the same team); it arrives hidden, is never derived, and is
+it on the same team); it arrives hidden, is never derived, may be created
+from a metric type on its page as on the settings page, and is
 labelled everywhere else by `metricLabel()` ("PRJ-042 · Budget consumed").
 **Inactive means retired**: whether a placement is active is decided by one SQL
 predicate, `active_placement()` in `app/services/metrics.py`, and its Python

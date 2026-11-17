@@ -8,6 +8,7 @@
  */
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import type { Metric, MetricGroup, TrendPoint } from '../../api/metrics';
 import type { Member } from '../../api/teams';
 import { describeFailure } from '../../i18n/apiErrors';
@@ -128,6 +129,7 @@ function DetailMetricRow({
   const changeMetric = useChangeMetric(teamId);
   const deleteMetric = useDeleteMetric(teamId);
   const [panel, setPanel] = useState<Panel>('none');
+  const linkedType = metric.metric_type;
   const [draft, setDraft] = useState<MetricDraft>(() => toDraft(metric));
   // The project's or product's own page: the name alone, never the label.
   const name = metric.name;
@@ -149,8 +151,8 @@ function DetailMetricRow({
         metricId: metric.id,
         change: {
           name: draft.name,
-          unit: draft.unit,
-          decimals: draft.decimals,
+          // A linked metric's unit and decimals are its type's: never sent.
+          ...(linkedType ? {} : { unit: draft.unit, decimals: draft.decimals }),
           owner_employee_id: draft.owner_employee_id,
         },
       },
@@ -181,6 +183,12 @@ function DetailMetricRow({
             )}
           </span>
           <span className={teamStyles.itemMeta}>{meta.join(' · ')}</span>
+          {linkedType && (
+            <span className={teamStyles.itemMeta}>
+              {t('metrics.linkedTo', { name: linkedType.name })} · {t('metrics.linkedNote')}{' '}
+              <Link to="/metric-types">{t('nav.metricTypes')}</Link>
+            </span>
+          )}
         </span>
         {mayConfigure && active && (
           <span className={metricStyles.rowCorner}>
@@ -252,7 +260,8 @@ function DetailMetricRow({
               {t('metrics.edit')}
             </button>
           )}
-          {mayConfigure && (
+          {/* A linked metric's thresholds are its type's, recorded in the catalogue. */}
+          {mayConfigure && !linkedType && (
             <button
               type="button"
               className={controls.button}
@@ -315,10 +324,11 @@ function DetailMetricRow({
             submitLabel={changeMetric.isPending ? t('metrics.saving') : t('metrics.save')}
             pending={changeMetric.isPending}
             directionFixed
+            inherited={linkedType ? metric : undefined}
           />
         </div>
       )}
-      {panel === 'threshold' && (
+      {panel === 'threshold' && !linkedType && (
         <BoardThresholdDialog teamId={teamId} metric={metric} onClose={() => setPanel('none')} />
       )}
       {panel === 'history' && <BoardThresholdHistory teamId={teamId} metric={metric} />}

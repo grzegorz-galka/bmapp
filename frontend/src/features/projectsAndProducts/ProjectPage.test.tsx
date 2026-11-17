@@ -1,7 +1,8 @@
 /**
- * A project's page. One test per scenario of "A project's or product's page"
- * and "The project page uses the bare name" in
- * specs/projects-and-products/spec.md that is about a project.
+ * A project's page. One test per scenario of "A project's or product's page",
+ * "The project page uses the bare name", "The project's or product's page
+ * offers a metric type" and "The project's or product's page shows a linked
+ * metric's type" in specs/projects-and-products/spec.md that is about a project.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
@@ -12,6 +13,7 @@ import { MetricSettingsPage } from '../metrics/MetricSettingsPage';
 import { renderWithLanguage } from '../../test/render';
 import { en } from '../../i18n/en';
 import type { Metric, MetricTrend, Threshold, TrendPoint } from '../../api/metrics';
+import type { MetricType } from '../../api/metricTypes';
 import type { Project } from '../../api/projects';
 import { jsonResponse, LEADER, MEMBER, TEAM, TEAM_ID } from '../board/boardFixture';
 
@@ -93,6 +95,18 @@ const TREND: MetricTrend = {
   corrections: [],
 };
 
+/** A type the project page offers: its name is not yet taken in the project. */
+const SCOPE_TYPE: MetricType = {
+  id: 'type-scope',
+  name: 'Scope change',
+  unit: '%',
+  decimals: 1,
+  direction: 'lower_is_better',
+  retired: false,
+  threshold: null,
+  linked_metrics: 0,
+};
+
 const fetchMock = vi.fn();
 let project: Project;
 let metrics: Metric[];
@@ -115,11 +129,13 @@ beforeEach(() => {
   ];
   fetchMock.mockImplementation((url: string, init: RequestInit = {}) => {
     if ((init.method ?? 'GET') !== 'GET') {
+      const body = JSON.parse(String(init.body)) as { metric_type_id?: string };
       const created = metric({
         id: 'metric-scope',
         name: 'Scope change',
-        unit: '',
-        direction: 'higher_is_better',
+        unit: body.metric_type_id ? '%' : '',
+        direction: body.metric_type_id ? 'lower_is_better' : 'higher_is_better',
+        metric_type: body.metric_type_id ? { id: SCOPE_TYPE.id, name: SCOPE_TYPE.name } : null,
         threshold: null,
       });
       metrics = [...metrics, created];
@@ -132,6 +148,7 @@ beforeEach(() => {
     }
     if (url.endsWith('/thresholds')) return Promise.resolve(jsonResponse([THRESHOLD]));
     if (url.endsWith('/metric-groups')) return Promise.resolve(jsonResponse([]));
+    if (url.endsWith('/metric-types')) return Promise.resolve(jsonResponse([SCOPE_TYPE]));
     if (url.endsWith('/metrics')) return Promise.resolve(jsonResponse(metrics));
     if (url.endsWith(`/projects/${PROJECT.id}`)) return Promise.resolve(jsonResponse(project));
     return Promise.resolve(jsonResponse(TEAM));
@@ -217,6 +234,71 @@ describe("a project's page", () => {
     );
     const settingsRow = (await screen.findByText('PRJ-042 · Scope change')).closest('li')!;
     expect(settingsRow).toHaveTextContent(en.metrics.hiddenMark);
+  });
+
+  it('a metric is added from a type on the project page', async () => {
+    const user = userEvent.setup();
+    await renderProject();
+
+    await user.click(screen.getByRole('button', { name: en.projectsAndProducts.detail.addMetric }));
+    const dialog = await screen.findByRole('dialog');
+    const type = within(dialog).getByLabelText(en.metrics.typeLabel);
+    await waitFor(() => expect(type).toBeEnabled());
+    await user.selectOptions(type, SCOPE_TYPE.name);
+    // The type's name, editable; its definition in place of the fields.
+    expect(within(dialog).getByLabelText(en.metrics.nameLabel)).toHaveValue('Scope change');
+    expect(within(dialog).queryByLabelText(en.metrics.unitLabel)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('switch')).toBeChecked();
+    await user.click(within(dialog).getByRole('button', { name: en.metrics.add }));
+
+    const [url, init] = writes()[0]!;
+    expect([url, init.method]).toEqual([`/api/teams/${TEAM_ID}/metrics`, 'POST']);
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      metric_type_id: SCOPE_TYPE.id,
+      project_id: PROJECT.id,
+      hidden: true,
+    });
+    for (const key of ['unit', 'decimals', 'direction', 'derivation']) {
+      expect(body).not.toHaveProperty(key);
+    }
+    const row = (await within(metricList()).findByText('Scope change')).closest('li')!;
+    expect(row).toHaveTextContent(en.projectsAndProducts.common.notOnBoard);
+    expect(row).toHaveTextContent('Metric type: Scope change');
+
+    // The board's settings page lists it labelled with the project.
+    cleanup();
+    await renderWithLanguage(
+      <Routes>
+        <Route path="/teams/:teamId/metrics" element={<MetricSettingsPage />} />
+      </Routes>,
+      'en',
+      { route: `/teams/${TEAM_ID}/metrics`, auth: { email: LEADER } },
+    );
+    expect(await screen.findByText('PRJ-042 · Scope change')).toBeInTheDocument();
+  });
+
+  it('without a type the form asks for the definition', async () => {
+    const user = userEvent.setup();
+    await renderProject();
+
+    await user.click(screen.getByRole('button', { name: en.projectsAndProducts.detail.addMetric }));
+    const dialog = await screen.findByRole('dialog');
+    const type = within(dialog).getByLabelText(en.metrics.typeLabel);
+    await waitFor(() => expect(type).toBeEnabled());
+    expect(type).toHaveValue('');
+    expect(within(dialog).getByLabelText(en.metrics.unitLabel)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(en.metrics.decimalsLabel)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(en.metrics.directionLabel)).toBeInTheDocument();
+  });
+
+  it('an unlinked metric still takes thresholds', async () => {
+    await renderProject();
+
+    const row = within(metricList()).getByRole('listitem');
+    expect(
+      within(row).getByRole('button', { name: 'Change threshold: Budget consumed' }),
+    ).toBeVisible();
   });
 
   it('the project page uses the bare name', async () => {

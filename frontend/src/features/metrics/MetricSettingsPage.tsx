@@ -146,8 +146,7 @@ export type MetricParentWrite = Pick<MetricDraft, 'project_id' | 'product_id'>;
  * The dialog that types a new metric in. On the settings page it adds one of
  * the board's own, optionally from a metric type; given a `parent`, it adds
  * the metric to that project or product, where it arrives hidden on the board
- * unless the form shows it and is never derived. That page offers no type
- * until guided-metric-creation redoes its form.
+ * unless the form shows it and is never derived. Both offer a metric type.
  */
 export function CreateMetricDialog({
   teamId,
@@ -166,7 +165,7 @@ export function CreateMetricDialog({
   const format = useFormat();
   const addMetric = useAddMetric(teamId);
   // Only the active types are offered; a retired one cannot be chosen.
-  const catalogue = useMetricTypes(!parent);
+  const catalogue = useMetricTypes();
   const active = catalogue.data?.filter((type) => !type.retired);
   const [draft, setDraft] = useState<MetricDraft>(() =>
     parent ? { ...BLANK_METRIC, ...parent, hidden: true } : BLANK_METRIC,
@@ -205,7 +204,7 @@ export function CreateMetricDialog({
           offerHidden
           // A project's or product's metric is never derived.
           derivation={parent ? undefined : { teamId, value: derivation, onChange: setDerivation }}
-          typeChoice={parent ? undefined : { types: active, failed: catalogue.isError }}
+          typeChoice={{ types: active, failed: catalogue.isError }}
         />
       </section>
     </Modal>
