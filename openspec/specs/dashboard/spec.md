@@ -393,12 +393,12 @@ The system SHALL present on every page a navigation control naming, in this orde
 
 ### Requirement: Configuration groups the configuration pages
 
-The system SHALL make Configuration a group in the navigation control that, when chosen, reveals Teams, Team metrics and Global metrics, tells assistive technology whether it is expanded, and is identified as current while any of its pages is shown.
+The system SHALL make Configuration a group in the navigation control that, when chosen, reveals Teams, Team metrics and Metric types, tells assistive technology whether it is expanded, and is identified as current while any of its pages is shown.
 
 #### Scenario: Configuration reveals its destinations
 
 - **WHEN** a visitor chooses Configuration in the navigation control
-- **THEN** Teams, Team metrics and Global metrics are offered, assistive technology is told the group is expanded, and choosing it again hides them
+- **THEN** Teams, Team metrics and Metric types are offered, Global metrics is not, assistive technology is told the group is expanded, and choosing it again hides them
 
 #### Scenario: The teams page keeps its own address
 
@@ -409,6 +409,11 @@ The system SHALL make Configuration a group in the navigation control that, when
 
 - **WHEN** a visitor opens the teams address directly
 - **THEN** the team registration page is displayed
+
+#### Scenario: The metric types page is under Configuration
+
+- **WHEN** a visitor chooses Metric types under Configuration
+- **THEN** the metric types page is displayed at `/metric-types`, and the navigation control identifies Configuration as the current destination
 
 ### Requirement: My teams
 

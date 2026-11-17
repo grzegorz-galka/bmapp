@@ -63,20 +63,6 @@ The system SHALL allow whoever configures a board to give one of its own metrics
 - **WHEN** a member who may not configure the board sets a derivation on one of its metrics
 - **THEN** it is refused as any other change to the board's metrics is, and the metric is unchanged
 
-### Requirement: Only a board's own metric is derived
-
-The system SHALL NOT give a global metric a derivation, through a board or the catalogue. A global metric MAY be a source of a board's own metric. A request giving an included global metric a derivation through a board SHALL be rejected with `global_metric.read_only`.
-
-#### Scenario: A global metric is not derived
-
-- **WHEN** a leader gives an included global metric a derivation through their board
-- **THEN** it is rejected with `global_metric.read_only` and HTTP 409, and nothing changes
-
-#### Scenario: A global metric as a source
-
-- **WHEN** a leader names a global metric included in the board of the team "CKI-P" as the source of their own metric
-- **THEN** the derivation is accepted, and the source reads that global metric's values recorded at CKI-P's meetings
-
 ### Requirement: The meeting a source is read at
 
 The system SHALL read a source at its team's meeting in the same ISO week, in Europe/Warsaw, as the meeting being recorded. For a source on the same team, that is the meeting being recorded. For another team with several meetings that week, it is the latest. For a `delta`, the earlier number is from the source team's meeting immediately before that one.
@@ -178,30 +164,6 @@ The system SHALL treat a value recorded for a derived metric as any other value 
 
 - **WHEN** a derived metric has no number at a meeting
 - **THEN** the meeting's completeness lists it as missing, as any metric without a number
-
-### Requirement: A source cannot be taken away
-
-The system SHALL refuse to delete a metric, or to remove a global metric from a board, while it is a source of a derivation on that board, with `metric.derivation_source` and HTTP 409. Retiring a source SHALL be allowed. A copy of a derived metric SHALL NOT take its derivation.
-
-#### Scenario: Deleting a source is refused
-
-- **WHEN** a leader deletes a metric without values that is the source of another metric's derivation
-- **THEN** it is rejected with `metric.derivation_source` and HTTP 409, and both metrics are unchanged
-
-#### Scenario: Removing an included global source is refused
-
-- **WHEN** a leader removes from their board a global metric that, on that board, is the source of a derivation
-- **THEN** it is rejected with `metric.derivation_source` and HTTP 409
-
-#### Scenario: A retired source leaves the derivation missing a number
-
-- **WHEN** a source metric is retired and a value is then derived at a later meeting
-- **THEN** deriving is refused with `derivation.source_missing` against that source
-
-#### Scenario: A copy has no derivation
-
-- **WHEN** a derived metric is copied onto another board
-- **THEN** the copy has no derivation
 
 ### Requirement: The settings page edits a derivation
 
@@ -381,3 +343,74 @@ The system SHALL accept a project's or a product's metric as a source of any tea
 
 - **WHEN** a derived metric's source belongs to a project made inactive before anything was recorded for it that week
 - **THEN** deriving it names that source as missing, and the derivation itself is unchanged
+
+### Requirement: A linked metric may be derived and may be a source
+
+The system SHALL allow a metric linked to a metric type to be given a derivation and to be the source of another metric's derivation, as any board's metric is. A derived linked metric SHALL be judged by its type's thresholds.
+
+#### Scenario: A derived metric linked to a type
+
+- **WHEN** a leader creates a metric linked to the type "Availability" with a `mean` of two teams' availability metrics
+- **THEN** it is added with that derivation and linked to the type, and a derived value is judged by the type's threshold
+
+#### Scenario: A linked metric as a source
+
+- **WHEN** a leader names the team "CKI-P"'s metric linked to "Availability" as the source of their own metric
+- **THEN** the derivation is accepted, and the source reads that metric's values recorded at CKI-P's meetings
+
+### Requirement: A source cannot be deleted
+
+The system SHALL refuse to delete a metric while it is a source of a derivation on any board, with `metric.derivation_source` and HTTP 409. Retiring a source SHALL be allowed, and so SHALL detaching a source from its metric type.
+
+#### Scenario: Deleting a source is refused
+
+- **WHEN** a leader deletes a metric without values that is the source of another metric's derivation
+- **THEN** it is rejected with `metric.derivation_source` and HTTP 409, and both metrics are unchanged
+
+#### Scenario: A retired source leaves the derivation missing a number
+
+- **WHEN** a source metric is retired and a value is then derived at a later meeting
+- **THEN** deriving is refused with `derivation.source_missing` against that source
+
+#### Scenario: Detaching a source keeps the derivation
+
+- **WHEN** a source metric linked to a type is detached from it
+- **THEN** the derivation still reads that metric's numbers
+
+### Requirement: A mean of one type takes that type
+
+When a derived metric being created is a `mean` or a `weighted_mean` and every source is linked to the same metric type, the create dialog SHALL pre-select that type at its type step. The user SHALL be able to choose another type or none.
+
+#### Scenario: A mean of three availability metrics
+
+- **WHEN** a leader creates a `mean` of three teams' metrics, each linked to the type "Availability"
+- **THEN** the type step has "Availability" chosen, and saving creates a metric linked to it
+
+#### Scenario: The pre-selected type is cleared
+
+- **WHEN** the leader clears the pre-selected type and continues
+- **THEN** the details step asks for the unit, decimals and direction, pre-filled as when no type is shared
+
+### Requirement: A derived metric's definition is pre-filled from its sources
+
+When no type is chosen, the create dialog SHALL pre-fill the unit, decimals and direction of a derived metric where every source agrees on them. A `delta` SHALL take its source's direction only when it is `higher_is_better` or `lower_is_better`. A `sum` or a `delta` SHALL NOT take a type from its sources. Every pre-filled field SHALL stay editable.
+
+#### Scenario: Sources that agree
+
+- **WHEN** a leader creates a `sum` of two metrics both in "pcs" with 0 decimals and `lower_is_better`
+- **THEN** the details step holds "pcs", 0 and `lower_is_better`, and no type is chosen
+
+#### Scenario: Sources that disagree
+
+- **WHEN** a leader creates a `mean` of a metric in "%" and one in "pct"
+- **THEN** the unit field is empty, and the fields the sources agree on are filled
+
+#### Scenario: A sum of one type takes no type
+
+- **WHEN** a leader creates a `sum` of two metrics both linked to the type "Open bugs"
+- **THEN** no type is pre-selected at the type step
+
+#### Scenario: A delta of a band metric
+
+- **WHEN** a leader creates a `delta` of a `within_band` metric
+- **THEN** the unit and decimals are filled and no direction is chosen

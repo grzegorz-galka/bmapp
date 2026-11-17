@@ -151,7 +151,7 @@ The system SHALL mark the default action of a group of related actions, such as 
 #### Scenario: Creating a metric is the default way to add one
 
 - **WHEN** a leader opens a team's metric settings page
-- **THEN** "Create new metric" is marked as the default, and "Copy from another board" and "Include global metric" are ordinary outlined buttons
+- **THEN** "Create new metric" is marked as the default
 
 #### Scenario: The default action is legible in both themes
 

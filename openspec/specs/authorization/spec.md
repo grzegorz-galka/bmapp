@@ -203,94 +203,6 @@ not found.
 - **THEN** its wording comes from the catalogue of the active language, in both English
   and Polish
 
-### Requirement: The interface offers only what its viewer may do
-
-The system SHALL offer a control for an action only to a viewer permitted to
-perform it. The members page SHALL offer adding a member, removing a member,
-handing over the leadership, and appointing and revoking a deputy only to a viewer
-permitted each, and SHALL offer removing a deputy only to a viewer permitted to
-choose deputies; the team page SHALL offer registering a team only to an administrator. The meetings page SHALL
-offer setting the schedule only to a viewer permitted to set it, and opening,
-moving, re-hosting and deleting meetings only to a viewer permitted to manage
-that team's meetings. The board SHALL offer recording values only to a viewer
-permitted to record them at the meeting shown, and the metric settings SHALL offer
-changing metrics and thresholds, copying a metric and including a global metric
-only to a viewer permitted to configure the board. The global metrics page SHALL
-offer adding and changing global metrics and their thresholds only to an
-administrator.
-
-A viewer who may perform nothing on a page SHALL still see the page and everything
-it reads, since reading is open to everyone signed in.
-
-#### Scenario: A leader sees the controls they may use
-
-- **WHEN** the leader of a team, who is not an administrator, opens that team's members
-  page
-- **THEN** adding and removing members and appointing and revoking deputies are
-  offered, and handing over the leadership is not
-
-#### Scenario: A deputy sees the controls they may use
-
-- **WHEN** a deputy of a team, who is not an administrator, opens that team's members
-  page, its meetings page and its metric settings
-- **THEN** adding a member and removing an ordinary member are offered; removing a
-  deputy, appointing or revoking a deputy and handing over the leadership are not; and
-  setting the schedule and changing metrics and thresholds are offered
-
-#### Scenario: An ordinary member sees no membership controls
-
-- **WHEN** a member of a team who neither leads it nor is its deputy opens that team's
-  members page
-- **THEN** the team and its members are shown, and no add, remove, hand-over, appoint
-  or revoke control is offered
-
-#### Scenario: An administrator sees every control
-
-- **WHEN** an administrator opens a team's members page
-- **THEN** adding, removing, handing over the leadership and appointing and revoking
-  deputies are all offered
-
-#### Scenario: Registering a team is offered only to an administrator
-
-- **WHEN** an authenticated person who is not an administrator opens the team page
-- **THEN** the registered teams are shown and no control for registering a team is
-  offered
-
-#### Scenario: An ordinary member manages meetings but not the schedule
-
-- **WHEN** a member of a team who neither leads it nor is its deputy opens that team's
-  meetings page
-- **THEN** opening, moving, re-hosting and deleting meetings are offered, and setting
-  the schedule is not
-
-#### Scenario: A stranger sees the meetings and no controls
-
-- **WHEN** an authenticated person who is not a member of a team opens that team's
-  meetings page
-- **THEN** the schedule and the meetings are shown, and no control for the schedule or
-  the meetings is offered
-
-#### Scenario: A member records values but does not configure metrics
-
-- **WHEN** a member of a team who neither leads it nor is its deputy opens the board at
-  a meeting that can be edited, and then the metric settings
-- **THEN** recording values is offered on the board, and the settings show the metrics
-  and thresholds without controls to change them, to copy a metric or to include a
-  global metric
-
-#### Scenario: A frozen meeting offers recording only to an administrator
-
-- **WHEN** a leader and then an administrator open the board at a frozen meeting
-- **THEN** recording is offered to the administrator only, as a correction asking for a
-  reason
-
-#### Scenario: A leader sees the global metrics without controls
-
-- **WHEN** the leader of a team, who is not an administrator, opens the global metrics
-  page, and then an administrator opens it
-- **THEN** the leader sees the catalogue with no control to add or change a global metric
-  or its thresholds, and the administrator is offered all of them
-
 ### Requirement: A team's leader sets its meeting schedule
 
 The system SHALL permit the leader of a team, its leader deputies, as well as an administrator, to set the meeting schedule of that team's board. It SHALL refuse it to anyone else, including a member of the team who neither leads it nor is its deputy.
@@ -343,37 +255,6 @@ Holding the meeting is the team's shared work, and it does not wait on the leade
 - **WHEN** an administrator who does not belong to a team opens a meeting for it
 - **THEN** the meeting is opened
 
-### Requirement: A team's leader configures its metrics and thresholds
-
-The system SHALL permit the leader of a team, its leader deputies, as well as an administrator, to add, change, retire, bring back and delete the metrics of that team's board, to record threshold versions for them, to copy a metric of any board onto it, and to include, place and remove global metrics on it. It SHALL refuse those writes to anyone else, including a member who neither leads the team nor is its deputy.
-
-What the team measures, and what counts as green, is part of configuring its board. Copying needs no permission on the source board, since anyone signed in may read it.
-
-#### Scenario: A leader adds a metric and its threshold
-
-- **WHEN** the leader of a team adds a metric to its board and records a threshold version for it
-- **THEN** both are recorded as the `metrics` capability requires
-
-#### Scenario: An ordinary member cannot configure metrics
-
-- **WHEN** a member of a team who neither leads it nor is its deputy adds a metric, changes one, records a threshold version, copies a metric onto the board or includes a global metric in it
-- **THEN** each request is refused with `auth.forbidden`, and nothing is changed
-
-#### Scenario: An administrator configures any team's metrics
-
-- **WHEN** an administrator who does not belong to a team records a threshold version for one of its metrics
-- **THEN** the version is recorded
-
-#### Scenario: A leader copies from a board they do not belong to
-
-- **WHEN** the leader of a team copies a metric of another team's board, of which they are not a member, onto their own board
-- **THEN** the copy is added, and copying the same metric onto a board they do not lead is refused with `auth.forbidden`
-
-#### Scenario: A leader includes a global metric
-
-- **WHEN** the leader of a team, who is not an administrator, includes a global metric in its board and changes its placement there
-- **THEN** both are done as the `global-metrics` capability requires
-
 ### Requirement: A team's members record its metric values
 
 The system SHALL permit any member of a team, its leader included, as well as an administrator, to record values for the team's metrics at a meeting that can still be edited. It SHALL refuse that to anyone who is not a member of the team.
@@ -403,22 +284,6 @@ Once a meeting is past its editing window, its record belongs to the organizatio
 
 - **WHEN** an administrator records a value with a reason at a frozen meeting
 - **THEN** the value is changed and the correction is logged
-
-### Requirement: Only an administrator defines global metrics
-
-The system SHALL permit only an administrator to add, change, retire, bring back and delete a global metric, and to record its threshold versions. It SHALL refuse those writes to anyone else, a team's leader included, with `auth.forbidden`.
-
-A metric measured the same way across the organization is the organization's decision, not one team's.
-
-#### Scenario: An administrator defines a global metric and its threshold
-
-- **WHEN** an administrator adds a global metric and records a threshold version for it
-- **THEN** both are recorded as the `global-metrics` capability requires
-
-#### Scenario: A leader cannot define a global metric
-
-- **WHEN** the leader of a team, who is not an administrator, adds a global metric, changes or retires one, or records a threshold version for one
-- **THEN** each request is refused with `auth.forbidden`, and nothing is changed
 
 ### Requirement: Only a team's members and administrators read its individual pulse answers
 
@@ -646,3 +511,136 @@ The system SHALL permit the leader of a team, its leader deputies and an adminis
 
 - **WHEN** a signed-in employee who belongs to no team requests a team's projects, one of its products, and the page of either
 - **THEN** each is returned, and the pages offer no control to change anything
+
+### Requirement: Only an administrator defines metric types
+
+The system SHALL permit only an administrator to add, change, retire, bring back and delete a metric type, and to record its threshold versions. It SHALL refuse those writes to anyone else, a team's leader included, with `auth.forbidden`. Anyone signed in SHALL read the metric types and their threshold history.
+
+#### Scenario: An administrator defines a metric type and its threshold
+
+- **WHEN** an administrator adds a metric type and records a threshold version for it
+- **THEN** both are recorded as the `metric-types` capability requires
+
+#### Scenario: A leader cannot define a metric type
+
+- **WHEN** the leader of a team, who is not an administrator, adds a metric type, changes, retires or deletes one, or records a threshold version for one
+- **THEN** each request is refused with `auth.forbidden`, and nothing is changed
+
+#### Scenario: Anyone signed in reads the metric types
+
+- **WHEN** an authenticated person who belongs to no team requests the metric types and one type's threshold history
+- **THEN** both are returned
+
+### Requirement: The interface offers each viewer only what they may do
+
+The system SHALL offer a control for an action only to a viewer permitted to
+perform it. The members page SHALL offer adding a member, removing a member,
+handing over the leadership, and appointing and revoking a deputy only to a viewer
+permitted each, and SHALL offer removing a deputy only to a viewer permitted to
+choose deputies; the team page SHALL offer registering a team only to an administrator. The meetings page SHALL
+offer setting the schedule only to a viewer permitted to set it, and opening,
+moving, re-hosting and deleting meetings only to a viewer permitted to manage
+that team's meetings. The board SHALL offer recording values only to a viewer
+permitted to record them at the meeting shown, and the metric settings SHALL offer
+changing metrics and thresholds and detaching a metric from its type
+only to a viewer permitted to configure the board. The metric types page SHALL
+offer adding and changing metric types and their thresholds only to an
+administrator.
+
+A viewer who may perform nothing on a page SHALL still see the page and everything
+it reads, since reading is open to everyone signed in.
+
+#### Scenario: A leader sees the controls they may use
+
+- **WHEN** the leader of a team, who is not an administrator, opens that team's members
+  page
+- **THEN** adding and removing members and appointing and revoking deputies are
+  offered, and handing over the leadership is not
+
+#### Scenario: A deputy sees the controls they may use
+
+- **WHEN** a deputy of a team, who is not an administrator, opens that team's members
+  page, its meetings page and its metric settings
+- **THEN** adding a member and removing an ordinary member are offered; removing a
+  deputy, appointing or revoking a deputy and handing over the leadership are not; and
+  setting the schedule and changing metrics and thresholds are offered
+
+#### Scenario: An ordinary member sees no membership controls
+
+- **WHEN** a member of a team who neither leads it nor is its deputy opens that team's
+  members page
+- **THEN** the team and its members are shown, and no add, remove, hand-over, appoint
+  or revoke control is offered
+
+#### Scenario: An administrator sees every control
+
+- **WHEN** an administrator opens a team's members page
+- **THEN** adding, removing, handing over the leadership and appointing and revoking
+  deputies are all offered
+
+#### Scenario: Registering a team is offered only to an administrator
+
+- **WHEN** an authenticated person who is not an administrator opens the team page
+- **THEN** the registered teams are shown and no control for registering a team is
+  offered
+
+#### Scenario: An ordinary member manages meetings but not the schedule
+
+- **WHEN** a member of a team who neither leads it nor is its deputy opens that team's
+  meetings page
+- **THEN** opening, moving, re-hosting and deleting meetings are offered, and setting
+  the schedule is not
+
+#### Scenario: A stranger sees the meetings and no controls
+
+- **WHEN** an authenticated person who is not a member of a team opens that team's
+  meetings page
+- **THEN** the schedule and the meetings are shown, and no control for the schedule or
+  the meetings is offered
+
+#### Scenario: A member records values but does not configure metrics
+
+- **WHEN** a member of a team who neither leads it nor is its deputy opens the board at
+  a meeting that can be edited, and then the metric settings
+- **THEN** recording values is offered on the board, and the settings show the metrics
+  and thresholds without controls to change them, to create a metric or to detach
+  one from its type
+
+#### Scenario: A frozen meeting offers recording only to an administrator
+
+- **WHEN** a leader and then an administrator open the board at a frozen meeting
+- **THEN** recording is offered to the administrator only, as a correction asking for a
+  reason
+
+#### Scenario: A leader sees the metric types without controls
+
+- **WHEN** the leader of a team, who is not an administrator, opens the metric types
+  page, and then an administrator opens it
+- **THEN** the leader sees the catalogue with no control to add or change a metric type
+  or its thresholds, and the administrator is offered all of them
+
+### Requirement: A team's leader configures its board's metrics
+
+The system SHALL permit the leader of a team, its leader deputies, as well as an administrator, to add, change, retire, bring back and delete the metrics of that team's board, to record threshold versions for them, to create them linked to a metric type and to detach them from it. It SHALL refuse those writes to anyone else, including a member who neither leads the team nor is its deputy.
+
+What the team measures, and what counts as green, is part of configuring its board. Choosing a metric type needs no permission on the type, since anyone signed in may read the catalogue.
+
+#### Scenario: A leader adds a metric and its threshold
+
+- **WHEN** the leader of a team adds a metric to its board and records a threshold version for it
+- **THEN** both are recorded as the `metrics` capability requires
+
+#### Scenario: An ordinary member cannot configure metrics
+
+- **WHEN** a member of a team who neither leads it nor is its deputy adds a metric, changes one, records a threshold version or detaches a metric from its type
+- **THEN** each request is refused with `auth.forbidden`, and nothing is changed
+
+#### Scenario: An administrator configures any team's metrics
+
+- **WHEN** an administrator who does not belong to a team records a threshold version for one of its metrics
+- **THEN** the version is recorded
+
+#### Scenario: A leader creates and detaches a linked metric
+
+- **WHEN** the leader of a team, who is not an administrator, creates a metric linked to a metric type and later detaches it
+- **THEN** both are done as the `metric-types` capability requires
