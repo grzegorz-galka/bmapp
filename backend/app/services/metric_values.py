@@ -290,8 +290,8 @@ class _Source:
 
     team: NamedRead
     metric: NamedMetricRead
-    #: Not active on its board - retired there or in the catalogue, or of an
-    #: inactive project or product: it gives no number.
+    #: Not active on its board - retired there, or of an inactive project or
+    #: product: it gives no number.
     retired: bool
     #: A weighted mean's weight for this source; none for every other kind.
     weight: Decimal | None
@@ -501,11 +501,9 @@ def build_trend(session: Session, team_id: uuid.UUID, metric_id: uuid.UUID) -> M
     meetings = team_meeting_dates(session, team_id)
     versions = versions_by_metric(session, [metric_id])[metric_id]
     values = _values(session, [metric_id], [m.id for m in meetings])
-    # A global metric's corrections at other teams' meetings are theirs.
     corrections = session.scalars(
         select(MetricValueCorrection)
-        .join(Meeting, Meeting.id == MetricValueCorrection.meeting_id)
-        .where(MetricValueCorrection.metric_id == metric_id, Meeting.team_id == team_id)
+        .where(MetricValueCorrection.metric_id == metric_id)
         .order_by(MetricValueCorrection.corrected_at.desc())
     )
     points = []

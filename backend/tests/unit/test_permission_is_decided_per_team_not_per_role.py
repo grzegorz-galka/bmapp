@@ -13,7 +13,7 @@ from app.services.authz import (
     may_appoint_deputies,
     may_change_the_leader,
     may_configure_the_board,
-    may_define_global_metrics,
+    may_define_metric_types,
     may_manage_membership,
     may_read,
     may_read_pulse_answers,
@@ -190,16 +190,16 @@ def test_an_administrator_may_act_on_any_team(relationship: Relationship) -> Non
     )
 
 
-# --- The global metric catalogue -----------------------------------------------
+# --- The metric type catalogue -------------------------------------------------
 
 
-def test_an_administrator_defines_global_metrics() -> None:
-    assert may_define_global_metrics(is_admin=True) is True
+def test_an_administrator_defines_metric_types() -> None:
+    assert may_define_metric_types(is_admin=True) is True
 
 
-def test_no_one_else_defines_global_metrics() -> None:
-    """Not even a leader: a global metric is judged the same way on every board."""
-    assert may_define_global_metrics(is_admin=False) is False
+def test_no_one_else_defines_metric_types() -> None:
+    """Not even a leader: a type is the standard every linked metric follows."""
+    assert may_define_metric_types(is_admin=False) is False
 
 
 # --- The pulse check -----------------------------------------------------------

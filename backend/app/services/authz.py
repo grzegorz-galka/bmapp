@@ -79,12 +79,12 @@ def may_configure_the_board(*, is_admin: bool, relationship: Relationship) -> bo
     return is_admin or relationship in _RUNS_THE_TEAM
 
 
-def may_define_global_metrics(*, is_admin: bool) -> bool:
-    """The company-wide catalogue: its metrics and their thresholds.
+def may_define_metric_types(*, is_admin: bool) -> bool:
+    """The company-wide catalogue: its metric types and their thresholds.
 
     The organization's, like registering a team. No team's leader may: a
-    global metric is judged the same way on every board, so no one board
-    decides how.
+    type is the standard every linked metric on every board follows, so no
+    one board decides it.
     """
     return is_admin
 

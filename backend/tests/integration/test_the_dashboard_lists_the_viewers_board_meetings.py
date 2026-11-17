@@ -14,8 +14,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.integration.dashboard_api import VIEWER, dashboard_of, freeze_today, team_with
-from tests.integration.global_metrics_api import add_global
 from tests.integration.meetings_api import open_meeting, set_schedule
+from tests.integration.metric_types_api import add_linked_metric, add_type
 from tests.integration.metrics_api import add_metric, board_of, record
 from tests.integration.pulse_api import answer
 from tests.integration.teams_api import member_id
@@ -184,8 +184,8 @@ def test_recording_progress_is_the_boards_completeness(
 ) -> None:
     """The dashboard's recorded/total equal the board's completeness for the same meeting.
 
-    With a retired metric that has a value, a global metric included in the
-    board, a comment without a number, and a value of another team's metric.
+    With a retired metric that has a value, a metric linked to a metric type, a
+    comment without a number, and a value of another team's metric.
     """
     team = team_with(client, "Platform", VIEWER)
     other = team_with(client, "Payments")
@@ -195,11 +195,7 @@ def test_recording_progress_is_the_boards_completeness(
     commented = add_metric(client, team["id"], "Open bugs")
     add_metric(client, team["id"], "Deploys")
     retired = add_metric(client, team["id"], "Old metric")
-    availability = add_global(client)
-    response = client.post(
-        f"/teams/{team['id']}/metrics/inclusions", json={"global_metric_id": availability["id"]}
-    )
-    assert response.status_code == 201, response.json()
+    availability = add_linked_metric(client, team["id"], add_type(client)["id"])
     foreign = add_metric(client, other["id"], "Their metric")
     record(client, team["id"], meeting["id"], recorded["id"], value="3")
     record(client, team["id"], meeting["id"], commented["id"], comment="Waiting for data")

@@ -21,7 +21,7 @@ function metric(id: string, group: MetricGroup | null, position: number): Metric
   return {
     id,
     team_id: 'team-1',
-    scope: 'board',
+    metric_type: null,
     name: id,
     unit: '',
     decimals: 0,
@@ -30,7 +30,6 @@ function metric(id: string, group: MetricGroup | null, position: number): Metric
     position,
     owner: null,
     retired: false,
-    retired_in_catalogue: false,
     hidden: false,
     derivation: null,
     project: null,

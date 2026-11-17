@@ -7,8 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import ADMIN_EMAIL
-from tests.integration.global_metrics_api import add_global, add_global_threshold
 from tests.integration.meetings_api import open_meeting
+from tests.integration.metric_types_api import add_linked_metric, add_type, add_type_threshold
 from tests.integration.metrics_api import add_metric, add_threshold, freeze_today, record
 from tests.integration.teams_api import add, member_id, register
 
@@ -98,19 +98,21 @@ def test_recording_inside_the_window_is_not_logged(
     assert not any("Value of metric" in message for message in _messages(caplog))
 
 
-def test_the_global_metric_catalogue_is_logged(
+def test_the_metric_type_catalogue_is_logged(
     client: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level(logging.INFO):
-        metric = add_global(client, "Availability")
-        url = f"/global-metrics/{metric['id']}"
+        metric_type = add_type(client, "Availability")
+        url = f"/metric-types/{metric_type['id']}"
         client.patch(url, json={"name": "Uptime"})
         client.patch(url, json={"retired": True})
         client.patch(url, json={"retired": False})
-        version = add_global_threshold(client, metric["id"], reason="Secret", green="1", amber="0")
+        version = add_type_threshold(
+            client, metric_type["id"], reason="Secret", green="1", amber="0"
+        )
         client.delete(url)
 
-    prefix = f"Global metric {metric['id']}"
+    prefix = f"Metric type {metric_type['id']}"
     assert _messages(caplog)[-8:] == [
         f"{prefix} added by {ADMIN_EMAIL}",
         f"{prefix} changed by {ADMIN_EMAIL}",
@@ -118,32 +120,27 @@ def test_the_global_metric_catalogue_is_logged(
         f"{prefix} retired by {ADMIN_EMAIL}",
         f"{prefix} changed by {ADMIN_EMAIL}",
         f"{prefix} brought back by {ADMIN_EMAIL}",
-        f"Threshold {version['id']} of global metric {metric['id']} recorded by {ADMIN_EMAIL}",
+        f"Threshold {version['id']} of metric type {metric_type['id']} recorded by {ADMIN_EMAIL}",
         f"{prefix} deleted by {ADMIN_EMAIL}",
     ]
     assert not any("Availability" in m or "Secret" in m for m in _messages(caplog))
 
 
-def test_including_removing_and_copying_are_logged(
+def test_linking_and_detaching_are_logged(
     client: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     team = register(client)
-    other = register(client, "Other team", "other.lead@example.com")
-    source = add_metric(client, other["id"])
-    metric = add_global(client, "Availability")
+    metric_type = add_type(client, "Availability")
+    add_type_threshold(client, metric_type["id"], green="99", amber="98")
     with caplog.at_level(logging.INFO):
-        response = client.post(
-            f"/teams/{team['id']}/metrics/inclusions", json={"global_metric_id": metric["id"]}
-        )
-        assert response.status_code == 201
-        client.delete(f"/teams/{team['id']}/metrics/{metric['id']}")
-        copy = client.post(
-            f"/teams/{team['id']}/metrics/copies", json={"source_metric_id": source["id"]}
-        ).json()
+        metric = add_linked_metric(client, team["id"], metric_type["id"])
+        client.delete(f"/teams/{team['id']}/metrics/{metric['id']}/type")
 
     assert _messages(caplog)[-3:] == [
-        f"Global metric {metric['id']} included in team {team['id']} by {ADMIN_EMAIL}",
-        f"Global metric {metric['id']} removed from team {team['id']} by {ADMIN_EMAIL}",
-        f"Metric {copy['id']} copied from metric {source['id']} onto team {team['id']}"
+        f"Metric {metric['id']} of team {team['id']} added by {ADMIN_EMAIL}",
+        f"Metric {metric['id']} of team {team['id']} linked to metric type {metric_type['id']}"
         f" by {ADMIN_EMAIL}",
+        f"Metric {metric['id']} of team {team['id']} detached from metric type"
+        f" {metric_type['id']} by {ADMIN_EMAIL}; 1 versions copied",
     ]
+    assert not any("Availability" in m for m in _messages(caplog))

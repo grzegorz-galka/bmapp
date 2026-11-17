@@ -50,7 +50,7 @@ function metric(overrides: Partial<Metric> = {}): Metric {
   return {
     id: 'metric-budget',
     team_id: TEAM_ID,
-    scope: 'board',
+    metric_type: null,
     name: 'Budget consumed',
     unit: '%',
     decimals: 0,
@@ -59,7 +59,6 @@ function metric(overrides: Partial<Metric> = {}): Metric {
     position: 0,
     owner: null,
     retired: false,
-    retired_in_catalogue: false,
     hidden: true,
     derivation: null,
     project: PARENT,

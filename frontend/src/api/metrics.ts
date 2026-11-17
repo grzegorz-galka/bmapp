@@ -54,13 +54,14 @@ export interface Threshold extends Bounds {
 }
 
 /**
- * Whose definition a metric on a board is: the board's own, or a global
- * metric from the company-wide catalogue that the board includes. A global
- * metric's name, unit, decimals, direction and thresholds are read-only on a
- * board; only its placement there (group, position, owner, retirement) is the
- * board's.
+ * The metric type a board's metric is linked to. While linked, the metric's
+ * unit, decimals, direction and thresholds are the type's and read-only on the
+ * board; its name and placement stay its own.
  */
-export type MetricScope = 'board' | 'global';
+export interface LinkedMetricType {
+  id: string;
+  name: string;
+}
 
 /** One of a board's own groups of metrics, named and ordered on that board. */
 export interface MetricGroup {
@@ -154,9 +155,9 @@ export interface Derivation {
 
 export interface MetricDefinition extends MetricParent {
   id: string;
-  /** The board being read, for a global metric as for an own one. */
   team_id: string;
-  scope: MetricScope;
+  /** The metric type it follows, or none. */
+  metric_type: LinkedMetricType | null;
   name: string;
   unit: string;
   decimals: number;
@@ -167,11 +168,9 @@ export interface MetricDefinition extends MetricParent {
   position: number;
   owner: Employee | null;
   retired: boolean;
-  /** Retired by an administrator; bringing it back on the board would not show it. */
-  retired_in_catalogue: boolean;
   /** Still active and recorded, but the board shows no tile for it. */
   hidden: boolean;
-  /** How its number is derived; only ever on a board's own metric. */
+  /** How its number is derived, or none. */
   derivation: Derivation | null;
 }
 
@@ -180,11 +179,8 @@ export interface Metric extends MetricDefinition {
   threshold: Threshold | null;
 }
 
-export interface MetricCreate {
-  name: string;
-  unit: string;
-  decimals: number;
-  direction: Direction;
+/** What every metric takes when created, linked to a type or not. */
+interface MetricPlacementCreate {
   /** Placed last in this group, or last among the ungrouped when null. */
   group_id: string | null;
   owner_employee_id: string | null;
@@ -204,26 +200,31 @@ export interface MetricCreate {
   product_id?: string | null;
 }
 
-/** A global metric placed on a board. Its definition comes from the catalogue. */
-export interface MetricInclusion {
-  global_metric_id: string;
-  group_id: string | null;
-  owner_employee_id: string | null;
-  hidden?: boolean;
+interface MetricDefinitionCreate {
+  name: string;
+  unit: string;
+  decimals: number;
+  direction: Direction;
+}
+
+/** A metric with a definition of its own. */
+export interface OwnMetricCreate extends MetricPlacementCreate, MetricDefinitionCreate {
+  metric_type_id?: undefined;
 }
 
 /**
- * A copy of another board's own metric, with its thresholds, under its own
- * name unless a new one is given.
+ * A metric linked to a metric type: the unit, decimals and direction are the
+ * type's and must not be sent, and the name is the type's unless one is given.
  */
-export interface MetricCopy {
-  source_metric_id: string;
+export interface LinkedMetricCreate extends MetricPlacementCreate {
+  metric_type_id: string;
   name?: string;
-  /** A group of the target board; the source's group is never taken. */
-  group_id?: string | null;
-  /** The source's own setting is never taken. */
-  hidden?: boolean;
+  unit?: never;
+  decimals?: never;
+  direction?: never;
 }
+
+export type MetricCreate = OwnMetricCreate | LinkedMetricCreate;
 
 /**
  * A partial change: a key left out is left alone. The direction cannot change,
@@ -231,7 +232,8 @@ export interface MetricCopy {
  * A new `group_id` puts the metric last in that group; `null` ungroups it.
  */
 export type MetricChange = Partial<
-  Omit<MetricCreate, 'direction' | 'project_id' | 'product_id'>
+  Omit<MetricPlacementCreate, 'project_id' | 'product_id'> &
+    Omit<MetricDefinitionCreate, 'direction'>
 > & { retired?: boolean };
 
 /**
@@ -387,20 +389,6 @@ export function addMetric(teamId: string, metric: MetricCreate): Promise<Metric>
   return request<Metric>(metricsPath(teamId), { method: 'POST', body: JSON.stringify(metric) });
 }
 
-export function includeGlobalMetric(teamId: string, inclusion: MetricInclusion): Promise<Metric> {
-  return request<Metric>(`${metricsPath(teamId)}/inclusions`, {
-    method: 'POST',
-    body: JSON.stringify(inclusion),
-  });
-}
-
-export function copyMetric(teamId: string, copy: MetricCopy): Promise<Metric> {
-  return request<Metric>(`${metricsPath(teamId)}/copies`, {
-    method: 'POST',
-    body: JSON.stringify(copy),
-  });
-}
-
 export function changeMetric(
   teamId: string,
   metricId: string,
@@ -414,6 +402,14 @@ export function changeMetric(
 
 export function deleteMetric(teamId: string, metricId: string): Promise<void> {
   return request<void>(`${metricsPath(teamId)}/${enc(metricId)}`, { method: 'DELETE' });
+}
+
+/**
+ * Detaches a metric from its metric type: the type's threshold history is
+ * copied onto it, and from then on it is an ordinary metric of the board.
+ */
+export function detachMetric(teamId: string, metricId: string): Promise<Metric> {
+  return request<Metric>(`${metricsPath(teamId)}/${enc(metricId)}/type`, { method: 'DELETE' });
 }
 
 function groupsPath(teamId: string): string {

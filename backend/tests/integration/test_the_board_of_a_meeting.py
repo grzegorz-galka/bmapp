@@ -9,6 +9,7 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from tests.integration.meetings_api import open_meeting
+from tests.integration.metric_types_api import add_linked_metric, add_type, add_type_threshold
 from tests.integration.metrics_api import (
     add_group,
     add_metric,
@@ -276,3 +277,25 @@ def test_a_board_of_14_metrics_takes_a_fixed_number_of_statements(
     # The caller's employee lookup, then the meeting, its team's meeting
     # dates, the metrics, their thresholds, their values and who owes data.
     assert one == fourteen == 7
+
+
+def test_linked_metrics_add_no_statement_to_a_board(
+    client: TestClient, session: Session, two_meetings: tuple[str, str, str]
+) -> None:
+    """Their types and the types' thresholds come with the metrics and the versions."""
+    team_id, _, current = two_meetings
+    first = add_metric(client, team_id, "Own")
+    record(client, team_id, current, first["id"], value="1")
+    own_only = _statements(session, lambda: board_of(client, team_id, current))
+    for index in range(3):
+        metric_type = add_type(client, f"Type {index}")
+        add_type_threshold(client, metric_type["id"], green="95", amber="85")
+        for copy in range(2):
+            linked = add_linked_metric(client, team_id, metric_type["id"], name=f"{index}.{copy}")
+            record(client, team_id, current, linked["id"], value="90")
+
+    mixed = _statements(session, lambda: board_of(client, team_id, current))
+
+    tiles = board_of(client, team_id, current)["metrics"]
+    assert [t["status"] for t in tiles if t["metric"]["metric_type"]] == ["amber"] * 6
+    assert own_only == mixed == 7

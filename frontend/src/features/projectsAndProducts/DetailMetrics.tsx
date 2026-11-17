@@ -8,7 +8,7 @@
  */
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Metric, MetricCreate, MetricGroup, TrendPoint } from '../../api/metrics';
+import type { Metric, MetricGroup, TrendPoint } from '../../api/metrics';
 import type { Member } from '../../api/teams';
 import { describeFailure } from '../../i18n/apiErrors';
 import { useFormat } from '../../i18n/format';
@@ -23,7 +23,7 @@ import {
 } from '../../components/icons';
 import { Sparkline } from '../board/Sparkline';
 import { describeThreshold, StatusBadge } from '../metrics/display';
-import { HiddenSwitch, MetricForm } from '../metrics/MetricForm';
+import { HiddenSwitch, MetricForm, type MetricDraft } from '../metrics/MetricForm';
 import { BoardThresholdDialog, BoardThresholdHistory } from '../metrics/MetricRow';
 import { CreateMetricDialog, type MetricParentWrite } from '../metrics/MetricSettingsPage';
 import { useChangeMetric, useDeleteMetric, useTrend } from '../metrics/useMetrics';
@@ -128,7 +128,7 @@ function DetailMetricRow({
   const changeMetric = useChangeMetric(teamId);
   const deleteMetric = useDeleteMetric(teamId);
   const [panel, setPanel] = useState<Panel>('none');
-  const [draft, setDraft] = useState<MetricCreate>(() => toDraft(metric));
+  const [draft, setDraft] = useState<MetricDraft>(() => toDraft(metric));
   // The project's or product's own page: the name alone, never the label.
   const name = metric.name;
   const latest = trend.data ? latestPoint(trend.data.points) : undefined;
@@ -326,7 +326,7 @@ function DetailMetricRow({
   );
 }
 
-function toDraft(metric: Metric): MetricCreate {
+function toDraft(metric: Metric): MetricDraft {
   return {
     name: metric.name,
     unit: metric.unit,

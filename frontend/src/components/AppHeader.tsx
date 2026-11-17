@@ -10,7 +10,7 @@ import styles from './AppHeader.module.css';
 const CONFIGURATION = [
   { to: '/teams', label: 'nav.teams' },
   { to: '/team-metrics', label: 'nav.teamMetrics' },
-  { to: '/global-metrics', label: 'nav.globalMetrics' },
+  { to: '/metric-types', label: 'nav.metricTypes' },
 ] as const;
 
 /**

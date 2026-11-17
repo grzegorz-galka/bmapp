@@ -5,10 +5,10 @@ import { AuthCallbackPage } from './features/auth/AuthCallbackPage';
 import { SignedOutPanel } from './features/auth/SignedOutPanel';
 import { BoardPage } from './features/board/BoardPage';
 import { CALLBACK_PATH } from './features/auth/config';
-import { GlobalMetricsPage } from './features/globalMetrics/GlobalMetricsPage';
 import { DashboardPage } from './features/dashboard/DashboardPage';
 import { TeamMeetingsPage } from './features/meetings/TeamMeetingsPage';
 import { MetricSettingsPage } from './features/metrics/MetricSettingsPage';
+import { MetricTypesPage } from './features/metricTypes/MetricTypesPage';
 import { ProjectsAndProductsPage } from './features/projectsAndProducts/ProjectsAndProductsPage';
 import { ProductPage } from './features/projectsAndProducts/ProductPage';
 import { ProjectPage } from './features/projectsAndProducts/ProjectPage';
@@ -63,7 +63,9 @@ export function AppRoutes({ completeSignIn }: { completeSignIn: () => Promise<bo
           <Route path="teams/:teamId/projects-and-products" element={<ProjectsAndProductsPage />} />
           <Route path="teams/:teamId/projects/:projectId" element={<ProjectPage />} />
           <Route path="teams/:teamId/products/:productId" element={<ProductPage />} />
-          <Route path="global-metrics" element={<GlobalMetricsPage />} />
+          <Route path="metric-types" element={<MetricTypesPage />} />
+          {/* The page global metrics had, kept for bookmarks: they became metric types. */}
+          <Route path="global-metrics" element={<Navigate to="/metric-types" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Route>

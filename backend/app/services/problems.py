@@ -139,10 +139,7 @@ def check_responsible(session: Session, team_id: uuid.UUID, employee_id: uuid.UU
 
 
 def check_metric(session: Session, team_id: uuid.UUID, metric_id: uuid.UUID | None) -> None:
-    """A linked metric, when one is set, is placed on the team's board now.
-
-    The board's own or an included global one alike: both have a placement.
-    """
+    """A linked metric, when one is set, is placed on the team's board now."""
     if metric_id is not None and session.get(BoardMetric, (team_id, metric_id)) is None:
         raise ItemMetricNotOnBoardError(metric_id)
 

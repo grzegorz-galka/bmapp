@@ -5,10 +5,9 @@ In specs/projects-and-products/spec.md.
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
 
-from tests.integration.global_metrics_seed import include, seed_global_metric
 from tests.integration.meetings_api import error_of
+from tests.integration.metric_types_api import add_linked_metric, add_type
 from tests.integration.metrics_api import add_metric, metrics_of
 from tests.integration.project_metrics_api import add_metric_of, post_metric_of
 from tests.integration.projects_api import add_product, add_project
@@ -72,15 +71,16 @@ def test_a_rename_within_the_project_is_refused(client: TestClient) -> None:
     assert free.status_code == 200, free.json()
 
 
-def test_a_global_metric_may_share_a_projects_metric_name(
-    client: TestClient, session: Session
-) -> None:
-    """Including a global metric whose name a project's metric uses is allowed."""
+def test_a_metric_type_may_share_a_projects_metric_name(client: TestClient) -> None:
+    """A metric linked to a type whose name a project's metric uses is added to the board."""
     team = register(client)
     project = add_project(client, team["id"])
     add_metric_of(client, team["id"], "Availability", project_id=project["id"])
-    availability = seed_global_metric(session, "Availability")
+    availability = add_type(client, "Availability")
 
-    include(client, team["id"], availability)
+    add_linked_metric(client, team["id"], availability["id"])
 
-    assert sorted(m["scope"] for m in metrics_of(client, team["id"])) == ["board", "global"]
+    assert sorted(
+        (m["metric_type"] is not None, m["project"] is not None)
+        for m in metrics_of(client, team["id"])
+    ) == [(False, True), (True, False)]

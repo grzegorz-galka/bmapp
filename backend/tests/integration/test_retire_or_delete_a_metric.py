@@ -6,6 +6,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.integration.meetings_api import error_of, open_meeting
+from tests.integration.metric_types_api import (
+    add_linked_metric,
+    add_type,
+    add_type_threshold,
+    catalogue,
+    type_thresholds_of,
+)
 from tests.integration.metrics_api import (
     add_metric,
     add_threshold,
@@ -82,3 +89,26 @@ def test_deleting_a_metric_with_values_is_refused(
     assert response.status_code == 409
     assert error_of(response) == (None, "metric.has_values")
     assert [m["id"] for m in metrics_of(client, team["id"])] == [metric["id"]]
+
+
+def test_deleting_a_linked_metric_leaves_its_type(client: TestClient) -> None:
+    """Scenario: Deleting a linked metric leaves its type."""
+    availability = add_type(client, "Availability")
+    version = add_type_threshold(client, availability["id"], green="99", amber="98")
+    team = register(client, "Alpha", "lead.alpha@example.com")
+    other = register(client, "Beta", "lead.beta@example.com")
+    ours = add_linked_metric(client, team["id"], availability["id"])
+    add_linked_metric(client, other["id"], availability["id"])
+    theirs = metrics_of(client, other["id"])
+    before = catalogue(client)
+
+    response = client.delete(f"/teams/{team['id']}/metrics/{ours['id']}")
+
+    assert response.status_code == 204
+    assert metrics_of(client, team["id"]) == []
+    assert metrics_of(client, other["id"]) == theirs
+    assert [{**t, "linked_metrics": None} for t in catalogue(client)] == [
+        {**t, "linked_metrics": None} for t in before
+    ]
+    assert catalogue(client)[0]["linked_metrics"] == 1
+    assert type_thresholds_of(client, availability["id"]) == [version]

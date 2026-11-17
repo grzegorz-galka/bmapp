@@ -11,10 +11,10 @@ from app.api import (
     auth_router,
     dashboard_router,
     employees_router,
-    global_metrics_router,
     health_router,
     meetings_router,
     metric_groups_router,
+    metric_types_router,
     metric_values_router,
     metrics_router,
     problems_router,
@@ -76,7 +76,7 @@ app.include_router(teams_router)
 app.include_router(meetings_router)
 app.include_router(metrics_router)
 app.include_router(metric_groups_router)
-app.include_router(global_metrics_router)
+app.include_router(metric_types_router)
 app.include_router(metric_values_router)
 app.include_router(pulse_router)
 app.include_router(problems_router)

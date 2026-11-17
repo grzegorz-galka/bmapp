@@ -255,26 +255,6 @@ export function GripIcon(props: IconProps) {
   );
 }
 
-/** Copy from elsewhere: two sheets. */
-export function CopyIcon(props: IconProps) {
-  return (
-    <Glyph {...props}>
-      <rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2" />
-      <path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5" />
-    </Glyph>
-  );
-}
-
-/** The company-wide catalogue: a globe. */
-export function GlobeIcon(props: IconProps) {
-  return (
-    <Glyph {...props}>
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z" />
-    </Glyph>
-  );
-}
-
 /** A group of metrics: a folder. */
 export function FolderIcon(props: IconProps) {
   return (

@@ -9,9 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import CurrentUser, CurrentUserDependency, relationship_to, require
 from app.core.db import get_session
 from app.schemas import (
-    GlobalMetricInclusion,
     MetricChange,
-    MetricCopy,
     MetricCreate,
     MetricDefinitionRead,
     MetricRead,
@@ -26,9 +24,8 @@ from app.services.metrics import (
     MetricWithThreshold,
     add_metric,
     change_metric,
-    copy_metric,
     delete_metric,
-    include_global_metric,
+    detach_metric,
     list_metrics,
     list_thresholds,
     read_threshold,
@@ -78,35 +75,7 @@ def create_metric(
     """Add a metric to the board."""
     _require_configurer(session, current_user, team_id)
     placement = add_metric(session, team_id, payload, current_user.email)
-    return _read(MetricWithThreshold(placement, None))
-
-
-@router.post("/inclusions", response_model=MetricRead, status_code=status.HTTP_201_CREATED)
-def create_inclusion(
-    team_id: uuid.UUID,
-    payload: GlobalMetricInclusion,
-    session: SessionDependency,
-    current_user: CurrentUserDependency,
-) -> MetricRead:
-    """Include a global metric in the board, placed as the board chooses."""
-    _require_configurer(session, current_user, team_id)
-    placement = include_global_metric(session, team_id, payload, current_user.email)
-    return _read(with_threshold(session, placement, today()))
-
-
-@router.post("/copies", response_model=MetricRead, status_code=status.HTTP_201_CREATED)
-def create_copy(
-    team_id: uuid.UUID,
-    payload: MetricCopy,
-    session: SessionDependency,
-    current_user: CurrentUserDependency,
-) -> MetricRead:
-    """Copy a metric of any board onto this one, with its thresholds.
-
-    Only the target board is guarded: anyone signed in may read the source.
-    """
-    _require_configurer(session, current_user, team_id)
-    placement = copy_metric(session, team_id, payload, current_user.email)
+    # A linked metric arrives with its type's threshold in force.
     return _read(with_threshold(session, placement, today()))
 
 
@@ -135,6 +104,19 @@ def remove_metric(
     _require_configurer(session, current_user, team_id)
     delete_metric(session, team_id, metric_id, current_user.email)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete("/{metric_id}/type", response_model=MetricRead)
+def detach_from_type(
+    team_id: uuid.UUID,
+    metric_id: uuid.UUID,
+    session: SessionDependency,
+    current_user: CurrentUserDependency,
+) -> MetricRead:
+    """Detach the metric from its metric type for good, keeping the type's thresholds."""
+    _require_configurer(session, current_user, team_id)
+    placement = detach_metric(session, team_id, metric_id, current_user.email)
+    return _read(with_threshold(session, placement, today()))
 
 
 @router.get("/{metric_id}/thresholds", response_model=list[ThresholdRead])

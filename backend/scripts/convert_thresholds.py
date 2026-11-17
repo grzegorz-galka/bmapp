@@ -15,6 +15,11 @@ A band, or a default amber tolerance that does not fit the 6 places a version
 stores, needs a mapping row; nothing is proposed for it. A version superseded
 by one recorded later on the same date judges nothing, and gets no twin.
 
+A metric type's versions are converted as a metric's: a mapping row names a
+type with an empty team, and the report labels it `global`. Every value of
+every metric linked to the type is judged by them. A metric linked to a type
+has no versions of its own.
+
 Every recorded value of a metric that gets a twin is judged under the
 versions in force now and after the conversion, and every colour that would
 change is listed. Colours set by hand are kept, so they are not listed.
@@ -48,7 +53,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.metric_enums import Colour, Direction, Status
 from app.core.time import ORGANIZATION_TZ
-from app.models import Meeting, Metric, MetricThreshold, MetricValue, Team
+from app.models import Meeting, Metric, MetricThreshold, MetricType, MetricValue, Team
 from app.schemas.metric import fits_a_stored_number
 from app.services.metric_status import bounds_of, status_of, threshold_in_force
 
@@ -77,6 +82,7 @@ RANGE_COLUMNS = {
     Direction.LOWER_IS_BETTER: ("green_hi", "amber_hi"),
     Direction.WITHIN_BAND: BOUND_COLUMNS,
 }
+#: How the report labels a metric type, which belongs to no team.
 GLOBAL = "global"
 
 
@@ -131,10 +137,13 @@ class Value:
 
 @dataclass(frozen=True, slots=True)
 class MetricData:
-    """A metric with its versions and every value recorded for it, on any board."""
+    """A metric or a metric type, with its versions and every value they judge.
+
+    A type's values are those of every metric linked to it, on any board.
+    """
 
     id: uuid.UUID
-    team: str | None  # None for a global metric
+    team: str | None  # None for a metric type
     name: str
     direction: Direction
     versions: tuple[Threshold, ...]
@@ -377,7 +386,7 @@ def check_mapping(
             continue
         metric = next((m for m in metrics if row.names(m)), None)
         if metric is None:
-            where = f"on team {row.team!r}" if row.team else "among the global metrics"
+            where = f"on team {row.team!r}" if row.team else "among the metric types"
             problems.append(f"line {row.line}: no metric named {row.metric!r} {where}")
             continue
         dates = {version.effective_from for version in metric.versions}
@@ -596,11 +605,11 @@ def report(result: Plan) -> Iterator[str]:
 
 
 def read_metrics(session: Session) -> tuple[list[MetricData], list[str]]:
-    """Every metric with its versions and values, and every team's name."""
+    """Every metric and metric type with its versions and values, and every team's name."""
     teams = dict(session.execute(select(Team.id, Team.name)).tuples().all())
     versions: dict[uuid.UUID, list[Threshold]] = {}
     for threshold in session.scalars(select(MetricThreshold)):
-        versions.setdefault(threshold.metric_id, []).append(
+        versions.setdefault(threshold.owner_id, []).append(
             Threshold(
                 effective_from=threshold.effective_from,
                 recorded_at=threshold.recorded_at,
@@ -616,29 +625,39 @@ def read_metrics(session: Session) -> tuple[list[MetricData], list[str]]:
     values: dict[uuid.UUID, list[Value]] = {}
     rows = session.execute(
         select(
-            MetricValue.metric_id,
+            # Keyed by whose versions judge the value: the metric's type, if linked.
+            func.coalesce(Metric.metric_type_id, Metric.id),
             MetricValue.value,
             MetricValue.manual_status,
             Meeting.team_id,
             Meeting.starts_at,
         )
         .join(Meeting, Meeting.id == MetricValue.meeting_id)
+        .join(Metric, Metric.id == MetricValue.metric_id)
         .order_by(Meeting.starts_at)
     )
-    for metric_id, value, manual, team_id, starts_at in rows:
-        values.setdefault(metric_id, []).append(
+    for owner_id, value, manual, team_id, starts_at in rows:
+        values.setdefault(owner_id, []).append(
             Value(teams[team_id], starts_at.astimezone(ORGANIZATION_TZ).date(), value, manual)
         )
+    owners: list[Metric | MetricType] = [
+        *session.scalars(
+            select(Metric)
+            .where(Metric.metric_type_id.is_(None))
+            .order_by(Metric.team_id, Metric.name)
+        ),
+        *session.scalars(select(MetricType).order_by(MetricType.name)),
+    ]
     metrics = [
         MetricData(
-            id=metric.id,
-            team=teams[metric.team_id] if metric.team_id else None,
-            name=metric.name,
-            direction=metric.direction,
-            versions=tuple(versions.get(metric.id, ())),
-            values=tuple(values.get(metric.id, ())),
+            id=owner.id,
+            team=teams[owner.team_id] if isinstance(owner, Metric) else None,
+            name=owner.name,
+            direction=owner.direction,
+            versions=tuple(versions.get(owner.id, ())),
+            values=tuple(values.get(owner.id, ())),
         )
-        for metric in session.scalars(select(Metric).order_by(Metric.team_id, Metric.name))
+        for owner in owners
     ]
     return metrics, list(teams.values())
 
@@ -647,7 +666,9 @@ def write(session: Session, result: Plan, actor_email: str) -> None:
     """Record every twin. Flushes; the caller commits."""
     session.add_all(
         MetricThreshold(
-            metric_id=proposal.metric.id,
+            # A metric type belongs to no team.
+            metric_id=proposal.metric.id if proposal.metric.team is not None else None,
+            metric_type_id=proposal.metric.id if proposal.metric.team is None else None,
             effective_from=proposal.twin.effective_from,
             target_value=proposal.twin.target_value,
             green_pct=proposal.twin.green_pct,

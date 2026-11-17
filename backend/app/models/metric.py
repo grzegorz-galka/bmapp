@@ -27,7 +27,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
-from app.core.metric_enums import Colour, DerivationKind, Direction, Scope
+from app.core.metric_enums import Colour, DerivationKind, Direction
 from app.models.employee import EMAIL_MAX_LENGTH, Employee, person_display_name
 from app.models.project import Product, Project
 from app.models.team import Team
@@ -79,20 +79,54 @@ def _enum(enum: type[Direction] | type[Colour] | type[DerivationKind], name: str
     )
 
 
-class Metric(Base):
-    """A named thing teams measure: the definition, without where a board shows it.
+class MetricType(Base):
+    """A standard definition the organization keeps once, with its threshold history.
 
-    A board's own metric has `team_id` set to that board's team, and exactly
-    one placement, on that team. A global metric has no `team_id` and a
-    placement on every board that includes it. Where a board shows a metric,
-    who owns it there and whether it is retired there live on the placement.
+    A board's own metric may be linked to one when it is created: it then
+    carries the type's unit, decimals and direction, kept equal by
+    `fk_metrics_type_definition`, and is judged by the type's threshold
+    versions. A type has no team, owner, group, placement or values.
+    """
+
+    __tablename__ = "metric_types"
+    __table_args__ = (
+        Index("uq_metric_types_name_lower", text("lower(name)"), unique=True),
+        # The target of the composite foreign key that keeps a linked
+        # metric's definition equal to its type's.
+        UniqueConstraint("id", "unit", "decimals", "direction", name="uq_metric_types_definition"),
+        CheckConstraint("btrim(name) <> ''", name="ck_metric_types_name_not_blank"),
+        CheckConstraint(
+            f"decimals BETWEEN 0 AND {METRIC_DECIMALS_MAX}", name="ck_metric_types_decimals"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(METRIC_NAME_MAX_LENGTH), nullable=False)
+    unit: Mapped[str] = mapped_column(String(METRIC_UNIT_MAX_LENGTH), nullable=False, default="")
+    decimals: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+    direction: Mapped[Direction] = mapped_column(
+        _enum(Direction, "metric_type_direction"), nullable=False
+    )
+    #: A retired type is offered for no new metric; its linked metrics carry on.
+    retired: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class Metric(Base):
+    """A named thing a team measures: the definition, without where its board shows it.
+
+    Every metric belongs to one team and has exactly one placement, on that
+    team's board, where its group, owner, hiding and retirement live. A
+    metric linked to a metric type takes its unit, decimals, direction and
+    threshold versions from the type until it is detached.
     """
 
     __tablename__ = "metrics"
     __table_args__ = (
         # The same pattern as team names: the index decides a duplicate, so
         # two concurrent additions cannot both pass a read-then-write check.
-        # PostgreSQL treats NULLs as distinct, so global metrics never meet here.
         # A project's or product's metric is unique within it instead, and may
         # repeat a name the board uses.
         Index(
@@ -119,7 +153,7 @@ class Metric(Base):
         Index("ix_metrics_project_id", "project_id"),
         Index("ix_metrics_product_id", "product_id"),
         # Composite, so the database keeps a metric on a project or product of
-        # its own team; a global metric (no team) can belong to none.
+        # its own team.
         ForeignKeyConstraint(
             ["project_id", "team_id"],
             ["projects.id", "projects.team_id"],
@@ -133,32 +167,39 @@ class Metric(Base):
             name="fk_metrics_product_team",
         ),
         CheckConstraint("num_nonnulls(project_id, product_id) <= 1", name="ck_metrics_one_parent"),
-        Index(
-            "uq_metrics_global_name_lower",
-            text("lower(name)"),
-            unique=True,
-            postgresql_where=text("team_id IS NULL"),
+        # Composite, so the database keeps a linked metric's definition equal
+        # to its type's, and carries a change of the type's unit or decimals
+        # to every linked metric in the same statement. Under MATCH SIMPLE an
+        # unlinked metric (no type) is not checked. RESTRICT backs the
+        # service's refusal to delete a type in use.
+        ForeignKeyConstraint(
+            ["metric_type_id", "unit", "decimals", "direction"],
+            [
+                "metric_types.id",
+                "metric_types.unit",
+                "metric_types.decimals",
+                "metric_types.direction",
+            ],
+            onupdate="CASCADE",
+            ondelete="RESTRICT",
+            name="fk_metrics_type_definition",
         ),
+        Index("ix_metrics_metric_type_id", "metric_type_id"),
         CheckConstraint("btrim(name) <> ''", name="ck_metrics_name_not_blank"),
         CheckConstraint(
             f"decimals BETWEEN 0 AND {METRIC_DECIMALS_MAX}", name="ck_metrics_decimals"
         ),
-        # An own metric is retired on its placement; only the catalogue
-        # retires a definition, so there is one place each kind is retired.
-        CheckConstraint("team_id IS NULL OR NOT retired", name="ck_metrics_global_only_retired"),
-        # Only a board's own metric is derived: a global one would need
-        # sources relative to whichever board records it. A project's or
-        # product's metric is never derived either, though it may be a source.
+        # A project's or product's metric is never derived, though it may be
+        # a source.
         CheckConstraint(
-            "derivation_kind IS NULL"
-            " OR (team_id IS NOT NULL AND project_id IS NULL AND product_id IS NULL)",
+            "derivation_kind IS NULL OR (project_id IS NULL AND product_id IS NULL)",
             name="ck_metrics_derivation_own",
         ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    team_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("teams.id", ondelete="CASCADE"), nullable=True
+    team_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("teams.id", ondelete="CASCADE"), nullable=False
     )
     #: The project or the product of the team this metric belongs to, or
     #: neither. At most one, and never changed once added.
@@ -170,8 +211,9 @@ class Metric(Base):
     direction: Mapped[Direction] = mapped_column(
         _enum(Direction, "metric_direction"), nullable=False
     )
-    #: Retired in the catalogue. Always false for a board's own metric.
-    retired: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    #: The metric type this metric follows, or none. Set only when the metric
+    #: is created, and cleared for good when it is detached.
+    metric_type_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     #: How the number is worked out from `derivation_sources`, or none: typed in.
     derivation_kind: Mapped[DerivationKind | None] = mapped_column(
         _enum(DerivationKind, "metric_derivation_kind"), nullable=True
@@ -194,6 +236,13 @@ class Metric(Base):
     product: Mapped[Product | None] = relationship(
         primaryjoin="foreign(Metric.product_id) == Product.id", viewonly=True, lazy="joined"
     )
+    #: Joined, so naming a metric's type costs no statement of its own.
+    #: View-only: the link is set by its column.
+    metric_type: Mapped[MetricType | None] = relationship(
+        primaryjoin="foreign(Metric.metric_type_id) == MetricType.id",
+        viewonly=True,
+        lazy="joined",
+    )
     #: The sources of this metric's derivation, in order. Loaded only when
     #: read; the board and the settings list load them for every metric at once.
     derivation_sources: Mapped[list[MetricDerivationSource]] = relationship(
@@ -202,10 +251,6 @@ class Metric(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
-
-    @property
-    def scope(self) -> Scope:
-        return Scope.GLOBAL if self.team_id is None else Scope.BOARD
 
     @property
     def derivation(self) -> Derivation | None:
@@ -242,8 +287,8 @@ class Derivation:
 class MetricDerivationSource(Base):
     """One source of a board's own metric's derivation: a metric on a named team's board.
 
-    The team is named because a global metric's values are per team. Whether
-    the metric is placed on that board is checked by the service when the
+    The team is named beside the metric, as the derivation was written.
+    Whether the metric is placed on that board is checked by the service when the
     derivation is set; RESTRICT on both keeps a source from vanishing under
     it, behind the service's own refusal.
     """
@@ -287,8 +332,7 @@ class MetricDerivationSource(Base):
 class MetricGroup(Base):
     """A named, ordered section of one board, in which its metrics are placed.
 
-    A board's own: a global metric included in two boards may sit in a
-    different group on each. A group may hold no metric.
+    A board's own. A group may hold no metric.
     """
 
     __tablename__ = "metric_groups"
@@ -345,8 +389,7 @@ class BoardMetric(Base):
         "retired", Boolean, nullable=False, default=False
     )
     #: Hidden on this board: still active, recorded and counted, but shown
-    #: as no tile. Per placement, so a global metric may be hidden on one
-    #: board and shown on another.
+    #: as no tile.
     hidden: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
@@ -379,8 +422,8 @@ class BoardMetric(Base):
         return self.metric.direction
 
     @property
-    def scope(self) -> Scope:
-        return self.metric.scope
+    def metric_type(self) -> MetricType | None:
+        return self.metric.metric_type
 
     @property
     def project(self) -> Project | None:
@@ -392,7 +435,7 @@ class BoardMetric(Base):
 
     @property
     def retired(self) -> bool:
-        """Retired on this board, for a global metric in the catalogue, or by its parent.
+        """Retired on this board, or by its inactive project or product.
 
         A metric of an inactive project or product is retired while it stays
         inactive, without touching `retired_on_board`: reactivating then
@@ -402,15 +445,9 @@ class BoardMetric(Base):
         metric = self.metric
         return (
             self.retired_on_board
-            or metric.retired
             or (metric.project is not None and not metric.project.active)
             or (metric.product is not None and not metric.product.active)
         )
-
-    @property
-    def retired_in_catalogue(self) -> bool:
-        """Only an administrator brings this back; the board's own switch cannot."""
-        return self.metric.retired
 
     @property
     def derivation(self) -> Derivation | None:
@@ -466,11 +503,21 @@ class MetricThreshold(Base):
         ),
         CheckConstraint("btrim(reason) <> ''", name="ck_metric_thresholds_reason_not_blank"),
         Index("ix_metric_thresholds_metric_effective", "metric_id", "effective_from"),
+        Index("ix_metric_thresholds_type_effective", "metric_type_id", "effective_from"),
+        # A version is a metric's or a metric type's, never both or neither.
+        CheckConstraint(
+            "num_nonnulls(metric_id, metric_type_id) = 1", name="ck_metric_thresholds_one_owner"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    metric_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("metrics.id", ondelete="CASCADE"), nullable=False
+    #: The metric this version is recorded for, or none when it is a type's.
+    metric_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("metrics.id", ondelete="CASCADE"), nullable=True
+    )
+    #: The metric type this version is recorded for, or none when it is a metric's.
+    metric_type_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("metric_types.id", ondelete="CASCADE"), nullable=True
     )
     effective_from: Mapped[datetime.date] = mapped_column(Date, nullable=False)
     #: The number aimed at from `effective_from` on. None only on a version
@@ -498,6 +545,13 @@ class MetricThreshold(Base):
     @property
     def recorded_by_display_name(self) -> str:
         return _named(self.recorded_by_email, self.recorded_by)
+
+    @property
+    def owner_id(self) -> uuid.UUID:
+        """The metric or the metric type the version is recorded for."""
+        owner = self.metric_id or self.metric_type_id
+        assert owner is not None  # ck_metric_thresholds_one_owner
+        return owner
 
 
 class MetricValue(Base):

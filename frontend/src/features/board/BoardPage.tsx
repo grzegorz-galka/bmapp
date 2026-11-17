@@ -12,7 +12,6 @@ import { useHere } from '../../components/origin';
 import { useAuth } from '../auth/AuthProvider';
 import { useIsAdmin } from '../auth/useCurrentUser';
 import { useMeetings } from '../meetings/useMeetings';
-import { GlobalMark } from '../metrics/display';
 import { useMetrics } from '../metrics/useMetrics';
 import { teamAuthority } from '../teams/teamAuthority';
 import { useTeam } from '../teams/useTeams';
@@ -533,7 +532,6 @@ function Tile({
       <div className={styles.tileHead}>
         <div className={styles.tileTitle}>
           <h3 className={styles.tileName}>{label}</h3>
-          {metric.scope === 'global' && <GlobalMark />}
         </div>
         <TileBadge entry={entry} />
       </div>

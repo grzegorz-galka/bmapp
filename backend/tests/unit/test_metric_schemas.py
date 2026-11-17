@@ -17,16 +17,14 @@ from app.core.metric_enums import Colour, DerivationKind, Direction
 from app.main import _validation_code
 from app.schemas import (
     DerivedValue,
-    GlobalMetricChange,
-    GlobalMetricCreate,
-    GlobalMetricInclusion,
-    GlobalMetricRead,
     MetricChange,
-    MetricCopy,
     MetricCreate,
     MetricDefinitionRead,
     MetricGroupCreate,
     MetricGroupRename,
+    MetricTypeChange,
+    MetricTypeCreate,
+    MetricTypeRead,
     MetricValueWrite,
     ThresholdBounds,
     ThresholdCreate,
@@ -99,6 +97,39 @@ def test_unknown_direction() -> None:
     )
 
 
+def test_neither_a_direction_nor_a_type() -> None:
+    assert _published_code(MetricCreate, name="Revenue") == (
+        ("direction",),
+        "request.invalid_field",
+    )
+
+
+def test_a_name_is_required_without_a_type() -> None:
+    assert _published_code(MetricCreate, direction="higher_is_better") == (
+        ("name",),
+        "request.invalid_field",
+    )
+
+
+# Create a metric linked to a type
+
+TYPE = "00000000-0000-0000-0000-0000000000aa"
+
+
+def test_a_type_stands_in_for_the_name_and_the_definition() -> None:
+    linked = MetricCreate(metric_type_id=TYPE)  # type: ignore[arg-type]
+
+    assert (linked.name, linked.direction, linked.unit, linked.decimals) == (None, None, "", 0)
+    assert linked.model_fields_set == {"metric_type_id"}
+
+
+def test_a_definition_sent_beside_a_type_is_told_from_a_default() -> None:
+    """Unit and decimals have defaults, so what was sent is read from the fields set."""
+    linked = MetricCreate(metric_type_id=TYPE, unit="", decimals=0)  # type: ignore[arg-type]
+
+    assert {"unit", "decimals"} <= linked.model_fields_set
+
+
 # Define a board's metric groups
 
 
@@ -135,8 +166,6 @@ def test_a_property_that_always_has_a_value_cannot_be_cleared(field: str) -> Non
 def test_a_metric_is_added_shown_unless_asked_to_hide_it() -> None:
     assert MetricCreate(**_metric()).hidden_on_arrival is False
     assert MetricCreate(**_metric(hidden=True)).hidden_on_arrival is True
-    assert MetricCopy(source_metric_id=SOURCE).hidden is False  # type: ignore[arg-type]
-    assert GlobalMetricInclusion(global_metric_id=SOURCE).hidden is False  # type: ignore[arg-type]
 
 
 def test_group_and_owner_can_be_cleared() -> None:
@@ -198,10 +227,8 @@ def test_a_change_leaves_the_derivation_removes_it_or_replaces_it() -> None:
     assert replaced.derivation.kind is DerivationKind.SUM
 
 
-def test_a_copy_and_an_inclusion_take_no_derivation() -> None:
-    assert "derivation" not in MetricCopy.model_fields
-    assert "derivation" not in GlobalMetricInclusion.model_fields
-    assert "derivation" not in GlobalMetricCreate.model_fields
+def test_a_metric_type_takes_no_derivation() -> None:
+    assert "derivation" not in MetricTypeCreate.model_fields
 
 
 def test_a_derived_value_is_written_as_a_plain_decimal_string() -> None:
@@ -228,7 +255,7 @@ def test_a_derived_value_is_written_as_a_plain_decimal_string() -> None:
     assert (body["sources"][0]["value"], body["sources"][0]["previous"]["value"]) == ("391", "395")
 
 
-# The scope of a metric on a board
+# The metric type a metric on a board follows
 
 
 def _definition(**fields: Any) -> dict[str, Any]:
@@ -244,28 +271,30 @@ def _definition(**fields: Any) -> dict[str, Any]:
         "owner": None,
         "retired": False,
         "hidden": False,
-        "retired_in_catalogue": False,
+        "metric_type": None,
         "project": None,
         "product": None,
         **fields,
     }
 
 
-@pytest.mark.parametrize("scope", ["board", "global"])
-def test_a_metric_on_a_board_reads_its_scope(scope: str) -> None:
-    read = MetricDefinitionRead.model_validate(_definition(scope=scope))
+def test_a_metric_on_a_board_reads_its_type_or_none() -> None:
+    linked = {"id": TYPE, "name": "Availability"}
 
-    assert read.model_dump(mode="json")["scope"] == scope
+    assert MetricDefinitionRead.model_validate(_definition()).metric_type is None
+    read = MetricDefinitionRead.model_validate(_definition(metric_type=linked))
+    body = read.model_dump(mode="json")
+    assert body["metric_type"] == linked
+    assert {"scope", "retired_in_catalogue"}.isdisjoint(body)
 
 
 def test_a_metric_reads_with_no_derivation_unless_it_has_one() -> None:
-    assert MetricDefinitionRead.model_validate(_definition(scope="board")).derivation is None
+    assert MetricDefinitionRead.model_validate(_definition()).derivation is None
 
     team = {"id": TEAM, "name": "OTIF-Etap"}
     metric = {**team, "project": None, "product": None}
     read = MetricDefinitionRead.model_validate(
         _definition(
-            scope="board",
             derivation={"kind": "mean", "sources": [{"team": team, "metric": metric}]},
         )
     )
@@ -277,97 +306,66 @@ def test_a_metric_reads_with_no_derivation_unless_it_has_one() -> None:
     }
 
 
-def test_a_scope_is_board_or_global_and_nothing_else() -> None:
-    with pytest.raises(ValidationError):
-        MetricDefinitionRead.model_validate(_definition(scope="team"))
+# Metric types
 
 
-# Global metrics
-
-
-def test_a_global_metric_is_validated_like_a_board_metric() -> None:
-    metric = GlobalMetricCreate(name="  Availability ", unit=" % ", direction="higher_is_better")
+def test_a_metric_type_is_validated_like_a_board_metric() -> None:
+    metric = MetricTypeCreate(name="  Availability ", unit=" % ", direction="higher_is_better")  # type: ignore[arg-type]
 
     assert (metric.name, metric.unit, metric.decimals) == ("Availability", "%", 0)
-    assert _published_code(GlobalMetricCreate, name=" ", direction="higher_is_better") == (
+    assert _published_code(MetricTypeCreate, name=" ", direction="higher_is_better") == (
         ("name",),
         "metric_name.blank",
     )
     assert _published_code(
-        GlobalMetricCreate, name="A", unit="x" * 21, direction="higher_is_better"
+        MetricTypeCreate, name="A", unit="x" * 21, direction="higher_is_better"
     ) == (("unit",), "metric_unit.too_long")
     assert _published_code(
-        GlobalMetricCreate, name="A", decimals=7, direction="higher_is_better"
+        MetricTypeCreate, name="A", decimals=7, direction="higher_is_better"
     ) == (("decimals",), "metric_decimals.out_of_range")
+    assert _published_code(MetricTypeCreate, name="A", direction="sideways") == (
+        ("direction",),
+        "request.invalid_field",
+    )
 
 
-def test_a_global_metric_has_no_placement_to_set() -> None:
-    assert {"group_id", "position"}.isdisjoint(GlobalMetricCreate.model_fields)
-    assert "owner_employee_id" not in GlobalMetricChange.model_fields
+def test_a_metric_type_has_no_placement_to_set() -> None:
+    assert {"group_id", "position", "owner_employee_id", "hidden"}.isdisjoint(
+        MetricTypeCreate.model_fields
+    )
+    assert "owner_employee_id" not in MetricTypeChange.model_fields
 
 
 @pytest.mark.parametrize("field", ["name", "unit", "decimals", "direction", "retired"])
-def test_a_global_property_cannot_be_cleared(field: str) -> None:
-    assert _published_code(GlobalMetricChange, **{field: None}) == (
+def test_a_metric_type_property_cannot_be_cleared(field: str) -> None:
+    assert _published_code(MetricTypeChange, **{field: None}) == (
         (field,),
         "request.invalid_field",
     )
 
 
-def test_a_global_metric_reads_its_threshold_and_board_count() -> None:
-    read = GlobalMetricRead(
-        id="00000000-0000-0000-0000-000000000001",  # type: ignore[arg-type]
+def test_a_metric_type_reads_its_threshold_and_linked_metrics() -> None:
+    read = MetricTypeRead(
+        id=TYPE,  # type: ignore[arg-type]
         name="Availability",
         unit="%",
         decimals=1,
         direction=Direction.HIGHER_IS_BETTER,
         retired=False,
         threshold=None,
-        boards=3,
+        linked_metrics=3,
     )
 
-    assert read.model_dump(mode="json")["scope"] == "global"
     assert set(read.model_dump()) == {
         "id",
-        "scope",
         "name",
         "unit",
         "decimals",
         "direction",
         "retired",
         "threshold",
-        "boards",
+        "linked_metrics",
     }
-
-
-def test_an_inclusion_defaults_its_placement() -> None:
-    inclusion = GlobalMetricInclusion(
-        global_metric_id="00000000-0000-0000-0000-000000000001",  # type: ignore[arg-type]
-    )
-
-    assert (inclusion.group_id, inclusion.owner_employee_id) == (None, None)
-
-
-# Copy a metric from another board
-
-SOURCE = "00000000-0000-0000-0000-000000000001"
-
-
-def test_a_copy_keeps_the_source_name_unless_given_one() -> None:
-    copy = MetricCopy(source_metric_id=SOURCE)  # type: ignore[arg-type]
-
-    assert (copy.name, copy.group_id) == (None, None)
-    assert MetricCopy(source_metric_id=SOURCE, name="  Revenue (Poland) ").name == (  # type: ignore[arg-type]
-        "Revenue (Poland)"
-    )
-
-
-@pytest.mark.parametrize(
-    ("name", "code"),
-    [("   ", "metric_name.blank"), ("x" * 201, "metric_name.too_long")],
-)
-def test_a_copy_name_is_validated_as_a_metric_name(name: str, code: str) -> None:
-    assert _published_code(MetricCopy, source_metric_id=SOURCE, name=name) == (("name",), code)
 
 
 # Record a threshold version
@@ -585,6 +583,30 @@ def test_bounds_are_written_as_plain_decimal_strings() -> None:
     body = read.model_dump(mode="json")
 
     assert (body["green_lo"], body["amber_lo"], body["green_hi"]) == ("95.3", "100", None)
+
+
+def test_a_type_version_reads_the_type_as_its_owner() -> None:
+    row = SimpleNamespace(
+        id="00000000-0000-0000-0000-000000000001",
+        owner_id=TYPE,
+        metric_id=None,
+        effective_from=datetime.date(2026, 10, 1),
+        target_value=Decimal("0"),
+        green_pct=None,
+        amber_pct=None,
+        green_lo=Decimal("95"),
+        green_hi=None,
+        amber_lo=Decimal("90"),
+        amber_hi=None,
+        reason="x",
+        recorded_by_email="a@b.c",
+        recorded_by_display_name="A",
+        recorded_at=datetime.datetime(2026, 10, 1, 10, tzinfo=datetime.UTC),
+    )
+
+    body = read_threshold(row, Direction.HIGHER_IS_BETTER).model_dump(mode="json")
+
+    assert body["metric_id"] == TYPE
 
 
 def test_a_read_carries_the_boundaries_a_target_value_amounts_to() -> None:
