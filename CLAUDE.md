@@ -110,6 +110,13 @@ against it (`typescript-eslint does not support TS 7.0`), which takes
 `npm run lint` to exit 2. 6.0.3 sits inside its supported range and keeps every
 gate green. Revisit when a `typescript-eslint` release supports TS 7.
 
+**Browser support: managed Edge and Chrome only.** The organization runs
+current, centrally updated Chromium browsers, so a web platform feature
+shipped in current Edge and Chrome may be used without a fallback or a
+polyfill, even if it is not yet Baseline (e.g. `<dialog closedby>`). Safari and
+Firefox are not targets; do not add code or dependencies for them. Playwright
+runs Chromium only for the same reason.
+
 **The interface is bilingual: English and Polish.** Every user-facing string
 lives in `frontend/src/i18n/en.ts` and `frontend/src/i18n/pl.ts`, never as a
 literal in a component - headings, labels, button captions, empty and loading
@@ -227,10 +234,17 @@ default. The header names what a person does - Dashboard, My teams (`/my-teams`)
 My meetings (`/my-meetings`), My pulse check (`/my-pulse`) - and groups the set-up
 pages under a Configuration disclosure: Teams (`/teams`), Team metrics
 (`/team-metrics`, a chooser into `/teams/:teamId/metrics`) and Metric types.
+That disclosure and the account menu are native `popover="auto"` panels opened
+by `popoverTarget`: the browser closes them on an outside click and on Escape
+and draws them in the top layer; React only mirrors the `toggle` event into
+`aria-expanded`. Overlays use the platform (popover, `<dialog>`, anchor
+positioning), never hand-rolled outside-click or z-index code; unit tests get
+it from `src/test/popoverStub.ts` and Playwright proves the real behaviour.
 The personal pages read the dashboard summary and the per-team endpoints; there
 is no `/me/*` API. Forms that are rarely needed (creating a metric, adding a
 metric type) open in `components/Modal.tsx`, a native
-`<dialog>` in the top layer, which every new dialog should reuse. Two add forms
+`<dialog>` in the top layer, which every new dialog should reuse; a global rule
+in `theme.css` keeps the page behind any modal dialog from scrolling. Two add forms
 are deliberately in the page instead: registering a team is a section of the
 teams page opened by "Register team", and adding a member is an always-visible
 field on the members page.
@@ -302,8 +316,10 @@ corrects a frozen value with a reason, and the correction is logged. Numbers
 are exact decimals (`NUMERIC(21, 6)`) and travel as strings. A meeting with
 values can no longer be deleted or moved to another date. A tile carries a
 badge filled with its status colour (grey without a number or a threshold)
-naming the target, the threshold definition in a tooltip over it on hover and
-focus, and two change indicators: since the previous meeting and since four
+naming the target, the threshold definition in a tooltip over it (a
+toggletip: the badge is a button with `interestfor` and `popoverTarget`, the
+tooltip a `popover="hint"`, so it opens on hover, focus and tap), and two
+change indicators: since the previous meeting and since four
 meetings earlier, counted in meetings, not weeks.
 
 `metric-types` is implemented: administrators keep the catalogue of metric

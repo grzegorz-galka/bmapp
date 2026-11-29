@@ -6,10 +6,10 @@
  * browser history exercises end to end: a view switch on the board is a
  * history entry of its own, and must carry the origin on.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { en } from '../src/i18n/en';
 import { organizationToday } from '../src/features/board/organizationDate';
-import { ADMIN_EMAIL, signInAs } from './auth';
+import { ADMIN_EMAIL, displayName, signInAs } from './auth';
 import { addDays, apiAs, uniqueSuffix } from './api';
 
 test('a board leads back to the screen it was opened from', async ({ page, request }) => {
@@ -58,4 +58,84 @@ test('a board leads back to the screen it was opened from', async ({ page, reque
     .click();
   await expect(board).toBeVisible();
   await expect(page.getByRole('link', { name: en.back.dashboard })).toHaveAttribute('href', '/');
+});
+
+/*
+ * Requirement: the header's menus close the way people expect. The menus are
+ * native popovers, so closing them on an outside click and on Escape, and
+ * keeping one open at a time, is the browser's work; only a browser proves it.
+ */
+
+/** The Configuration button and its destinations, on a signed-in page. */
+async function configurationOn(page: Page, path = '/') {
+  await signInAs(page);
+  await page.goto(path);
+  const nav = page.getByRole('navigation', { name: en.nav.label });
+  return {
+    button: nav.getByRole('button', { name: en.nav.configuration }),
+    teams: nav.getByRole('link', { name: en.nav.teams, exact: true }),
+  };
+}
+
+test('A click outside closes the Configuration group', async ({ page }) => {
+  const { button, teams } = await configurationOn(page);
+  await button.click();
+  await expect(teams).toBeVisible();
+
+  await page.getByRole('heading', { name: en.dashboard.heroTitle }).click();
+
+  await expect(teams).toBeHidden();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('Escape closes the Configuration group', async ({ page }) => {
+  const { button, teams } = await configurationOn(page);
+  await button.click();
+  // The links arrive with the toggle event, a moment after the click.
+  await expect(teams).toBeVisible();
+  // Focus inside the group, so its return to the button is the browser's doing.
+  await page.keyboard.press('Tab');
+  await expect(teams).toBeFocused();
+
+  await page.keyboard.press('Escape');
+
+  await expect(teams).toBeHidden();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await expect(button).toBeFocused();
+});
+
+test('A change of page closes the Configuration group', async ({ page }) => {
+  const { button, teams } = await configurationOn(page);
+  await page
+    .getByRole('navigation', { name: en.nav.label })
+    .getByRole('link', { name: en.nav.myTeams })
+    .click();
+  await expect(page).toHaveURL(/\/my-teams$/);
+  await button.click();
+  await expect(teams).toBeVisible();
+
+  await page.goBack();
+
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('heading', { name: en.dashboard.heroTitle })).toBeVisible();
+  await expect(teams).toBeHidden();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('Opening one menu closes the other', async ({ page }) => {
+  const { button, teams } = await configurationOn(page);
+  const accountMenu = page.getByRole('banner').getByRole('button', {
+    name: en.auth.accountLabel.replace('{{name}}', displayName(ADMIN_EMAIL)),
+  });
+  await button.click();
+  await expect(teams).toBeVisible();
+
+  await accountMenu.click();
+
+  await expect(accountMenu).toHaveAttribute('aria-expanded', 'true');
+  await expect(
+    page.getByRole('banner').getByRole('button', { name: en.auth.signOut }),
+  ).toBeVisible();
+  await expect(teams).toBeHidden();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
 });

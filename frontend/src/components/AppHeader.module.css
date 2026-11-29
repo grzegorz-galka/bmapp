@@ -68,10 +68,6 @@
 
 /* Configuration: a disclosure whose links drop below it. */
 
-.group {
-  position: relative;
-}
-
 .groupButton {
   display: inline-flex;
   align-items: center;
@@ -94,22 +90,30 @@
   transform: translateY(1px) rotate(-135deg);
 }
 
+/*
+ * A native popover in the top layer, placed below its button - its implicit
+ * anchor - and flipped to the other side when the window is too narrow.
+ * `display` is set only while open so the user-agent rule keeps it hidden.
+ */
 .groupList {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  inset: auto;
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-inline;
   min-width: 12rem;
-  margin: 0;
+  margin: 6px 0 0;
   padding: var(--sp-1);
   list-style: none;
   border: 1px solid var(--line-control);
   border-radius: var(--r-md);
   background: var(--panel);
+  color: var(--ink);
   box-shadow: var(--shadow);
+}
+
+.groupList:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .groupList .navItem {

@@ -152,20 +152,27 @@
  * colour alone.
  */
 .badgeWrap {
-  position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: var(--sp-1);
 }
 
+/*
+ * A <button>, so a press or a tap opens its tooltip, but drawn as the status
+ * mark it is, not as an action: everything a button brings is set here, and
+ * nothing comes from controls.module.css.
+ */
 .badge {
+  margin: 0;
   padding: 1px var(--sp-2);
   border: 1px solid var(--status-none);
   border-radius: var(--r-pill);
   background: var(--status-none-tint);
   color: var(--status-none);
   font: 600 var(--fs-xs) var(--font-mono);
+  letter-spacing: inherit;
+  text-align: inherit;
   white-space: nowrap;
   cursor: default;
 }
@@ -192,11 +199,16 @@
   color: var(--ink-2);
 }
 
+/*
+ * A `hint` popover in the top layer, anchored to the badge that invokes it:
+ * below it and aligned to its end edge, flipped above or the other way when
+ * the window has no room, so neither a tile nor the board can cut it off.
+ */
 .tooltip {
-  position: absolute;
-  top: calc(100% + var(--sp-1));
-  right: 0;
-  z-index: 10;
+  inset: auto;
+  margin: var(--sp-1) 0;
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-block, flip-inline;
   width: max-content;
   max-width: min(18rem, 80vw);
   padding: var(--sp-2) var(--sp-3);
@@ -206,10 +218,6 @@
   color: var(--ink);
   font-size: var(--fs-sm);
   box-shadow: var(--shadow);
-}
-
-.tooltip[hidden] {
-  display: none;
 }
 
 .tooltipStatus {

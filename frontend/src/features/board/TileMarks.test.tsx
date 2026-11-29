@@ -1,9 +1,13 @@
-/** A tile's change indicator on its own: arrow, signed value, colour and words. */
+/** A tile's badge and change indicator on their own. */
 import { describe, expect, it } from 'vitest';
 import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { en } from '../../i18n/en';
+import { isPopoverOpen } from '../../test/popoverStub';
+import { threshold, tile } from './boardFixture';
 import { renderWithLanguage } from '../../test/render';
 import type { Language } from '../../i18n/languages';
-import { ChangeIndicator } from './TileMarks';
+import { ChangeIndicator, TileBadge } from './TileMarks';
 
 const PERCENT = { unit: '%', decimals: 1 };
 
@@ -66,5 +70,85 @@ describe('ChangeIndicator', () => {
 
     expect(shown).toHaveTextContent('–tydz.');
     expect(shown).toHaveAccessibleName('Od poprzedniego spotkania: brak porównania');
+  });
+});
+
+/*
+ * Hover, focus, Escape, a click elsewhere and one hint at a time are the
+ * browser's (`interestfor`, `popover="hint"`); Playwright proves them. Here:
+ * the button, its name, and `aria-expanded` following the hint.
+ */
+describe('TileBadge', () => {
+  const TEN = threshold({
+    target_value: '10',
+    green_pct: '5',
+    amber_pct: '10',
+    green_lo: '9.5',
+    amber_lo: '9',
+  });
+
+  async function badge(entry = tile({ threshold: TEN })) {
+    await renderWithLanguage(<TileBadge entry={entry} />, 'en');
+    const button = screen.getByRole('button');
+    const hint = screen.getByRole('tooltip', { hidden: true });
+    return { button, hint };
+  }
+
+  it('is a button named by its status and target, with its hint collapsed', async () => {
+    const { button, hint } = await badge();
+
+    expect(button).toHaveAccessibleName('Amber. Target: 10.0\u00a0%');
+    expect(button).toHaveTextContent('Target: 10.0 %');
+    expect(button).toHaveAttribute('type', 'button');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button).not.toHaveAttribute('aria-describedby');
+    expect(isPopoverOpen(hint)).toBe(false);
+  });
+
+  it('opens its hint on interest and on a press, both aimed at the hint', async () => {
+    const { button, hint } = await badge();
+
+    expect(hint).toHaveAttribute('popover', 'hint');
+    expect(button).toHaveAttribute('interestfor', hint.id);
+    expect(button).toHaveAttribute('popovertarget', hint.id);
+    expect(button).toHaveAttribute('popovertargetaction', 'show');
+  });
+
+  it('Tapping the badge shows the threshold', async () => {
+    const user = userEvent.setup();
+    const { button, hint } = await badge();
+
+    await user.click(button);
+
+    expect(isPopoverOpen(hint)).toBe(true);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(hint).toHaveTextContent(en.status.amber);
+    expect(hint).toHaveTextContent('Target value 10.0 % · green −5% · amber −10%');
+
+    // A second press leaves it open: the action is show, not toggle.
+    await user.click(button);
+    expect(isPopoverOpen(hint)).toBe(true);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('is collapsed again when the browser closes the hint', async () => {
+    const user = userEvent.setup();
+    const { button, hint } = await badge();
+    await user.click(button);
+
+    hint.hidePopover();
+
+    await screen.findByRole('button', { expanded: false });
+    expect(isPopoverOpen(hint)).toBe(false);
+  });
+
+  it('keeps the by-hand mark and says so in its name and its hint', async () => {
+    const { button, hint } = await badge(
+      tile({ status: 'red', set_by_hand: true, manual_status: 'red', comment: 'Slipped' }),
+    );
+
+    expect(button).toHaveAccessibleName('Red. Colour set by hand. Target: ≥\u00a095.0\u00a0%');
+    expect(screen.getByText('✎')).toHaveAttribute('aria-hidden', 'true');
+    expect(hint).toHaveTextContent(`${en.status.red} · ${en.status.setByHand}`);
   });
 });

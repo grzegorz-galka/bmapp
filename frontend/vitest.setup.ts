@@ -8,3 +8,8 @@ import '@testing-library/jest-dom/vitest';
 import { stubDialog } from './src/features/auth/dialogStub';
 
 stubDialog();
+
+// jsdom has no popover API; the header menus and the tile badge are built on it.
+import { stubPopover } from './src/test/popoverStub';
+
+stubPopover();

@@ -168,6 +168,22 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/*
+ * The page behind a modal dialog stays still. Chromium otherwise chains a
+ * wheel over the backdrop, or past the end of a dialog's content, to the
+ * document. Global so every dialog has it; <html> and <body> are left alone,
+ * since hiding their overflow would drop the scrollbar, shift the layout and
+ * break the sticky header.
+ */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 a {
   color: var(--accent);
   text-decoration: none;

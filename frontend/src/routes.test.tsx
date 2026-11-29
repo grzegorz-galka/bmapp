@@ -267,14 +267,35 @@ describe('the navigation menu', () => {
     expect(within(nav()).queryByRole('link', { name: en.nav.teams })).not.toBeInTheDocument();
   });
 
-  it('folds Configuration away on Escape', async () => {
+  // Escape, an outside click and one menu closing the other are the browser's
+  // own popover behaviour; e2e/navigation.spec.ts proves them on Chromium.
+
+  it('A change of page closes the Configuration group', async () => {
     await renderWithLanguage(<AppRoutes completeSignIn={async () => true} />, 'en', { route: '/' });
     await userEvent.click(configuration());
+    expect(configuration()).toHaveAttribute('aria-expanded', 'true');
 
-    await userEvent.keyboard('{Escape}');
+    // The page changes by a means other than the group: a link elsewhere.
+    await userEvent.click(within(nav()).getByRole('link', { name: en.nav.myMeetings }));
+
+    expect(
+      await screen.findByRole('heading', { name: en.personal.meetingsHeading }),
+    ).toBeInTheDocument();
+    expect(configuration()).toHaveAttribute('aria-expanded', 'false');
+    expect(within(nav()).queryByRole('link', { name: en.nav.teams })).not.toBeInTheDocument();
+  });
+
+  it('Choosing a destination closes the Configuration group, even the page shown', async () => {
+    await renderWithLanguage(<AppRoutes completeSignIn={async () => true} />, 'en', {
+      route: '/teams',
+    });
+    await screen.findByRole('heading', { name: en.teams.heading });
+
+    // The page already shown: no change of address to fold the group away.
+    await chooseConfiguration(en.nav.teams);
 
     expect(configuration()).toHaveAttribute('aria-expanded', 'false');
-    expect(configuration()).toHaveFocus();
+    expect(within(nav()).queryByRole('link', { name: en.nav.teams })).not.toBeInTheDocument();
   });
 
   it('A personal page keeps its own address', async () => {

@@ -290,3 +290,73 @@ test('a short new password is refused in the window', async ({ page, request }) 
   });
   expect(chosen.ok()).toBe(true);
 });
+
+/*
+ * Requirement: the header's menus close the way people expect. The account
+ * menu is a native popover: the browser closes it and draws it in the top
+ * layer, which only a browser proves.
+ */
+
+test('A click outside closes the account menu', async ({ page }) => {
+  await signInAs(page, ADMIN_EMAIL);
+  await page.goto('/');
+  const trigger = account(page, ADMIN_NAME);
+  const signOutButton = header(page).getByRole('button', { name: en.auth.signOut });
+  await trigger.click();
+  await expect(signOutButton).toBeVisible();
+
+  await page.getByRole('heading', { name: en.dashboard.heroTitle }).click();
+
+  await expect(signOutButton).toBeHidden();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('Escape closes the account menu', async ({ page }) => {
+  await signInAs(page, ADMIN_EMAIL);
+  await page.goto('/');
+  const trigger = account(page, ADMIN_NAME);
+  const signOutButton = header(page).getByRole('button', { name: en.auth.signOut });
+  await trigger.click();
+  // The content arrives with the toggle event, a moment after the click.
+  await expect(signOutButton).toBeVisible();
+  // Focus inside the menu, so its return to the trigger is the browser's doing.
+  await page.keyboard.press('Tab');
+  await expect(signOutButton).toBeFocused();
+
+  await page.keyboard.press('Escape');
+
+  await expect(signOutButton).toBeHidden();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(trigger).toBeFocused();
+});
+
+test('An open menu is not covered', async ({ page, request }) => {
+  const name = `E2E Menu Above ${uniqueSuffix()}`;
+  const admin = await apiAs(request, ADMIN_EMAIL);
+  const team = await admin.registerTeam(name, `e2e.menuabove.${uniqueSuffix()}@example.com`);
+  // A short window, so the board scrolls under the sticky header.
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await signInAs(page, ADMIN_EMAIL);
+  await page.goto(`/teams/${team.id}`);
+  await expect(page.getByRole('heading', { name: `Board of ${name}` })).toBeVisible();
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+
+  await account(page, ADMIN_NAME).click();
+
+  const email = header(page).getByText(ADMIN_EMAIL, { exact: true });
+  const signOutButton = header(page).getByRole('button', { name: en.auth.signOut });
+  await expect(email).toBeVisible();
+  await expect(signOutButton).toBeVisible();
+  // Whatever is drawn at the middle of each is the element itself, nothing
+  // of the page above it.
+  for (const shown of [email, signOutButton]) {
+    const box = (await shown.boundingBox())!;
+    const onTop = await shown.evaluate(
+      (element, [x, y]) => element.contains(document.elementFromPoint(x!, y!)),
+      [box.x + box.width / 2, box.y + box.height / 2],
+    );
+    expect(onTop).toBe(true);
+  }
+  await signOutButton.click({ trial: true });
+});

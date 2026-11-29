@@ -3,11 +3,12 @@
  * specs/metric-values/spec.md, then what each tile and the navigator show.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, Route, Routes, useLocation } from 'react-router';
 import { BoardPage, defaultMeeting } from './BoardPage';
 import { renderWithLanguage } from '../../test/render';
+import { isPopoverOpen } from '../../test/popoverStub';
 import { AddressProbe } from '../../test/AddressProbe';
 import { en } from '../../i18n/en';
 import { pl } from '../../i18n/pl';
@@ -131,10 +132,10 @@ describe('the board page', () => {
       'listitem',
     );
     const badge = (item: HTMLElement) =>
-      within(item).getByRole('img', { name: /^(Green|Amber|Red)\./ });
+      within(item).getByRole('button', { name: /^(Green|Amber|Red)\./ });
     expect(badge(tiles[0]!)).toHaveAccessibleName(/^Amber\. Target: /);
     expect(badge(tiles[1]!)).toHaveAccessibleName(/^Red\. Colour set by hand\. Target: /);
-    expect(badge(tiles[1]!)).toHaveAccessibleDescription(
+    expect(within(tiles[1]!).getByRole('tooltip', { hidden: true })).toHaveTextContent(
       new RegExp(`^${en.status.red} · ${en.status.setByHand}`),
     );
     expect(tiles[1]).toHaveTextContent('Release slipped');
@@ -444,11 +445,11 @@ async function onlyTile(entry: BoardMetric, language: Language = 'en'): Promise<
   return (await screen.findByRole('heading', { name: entry.metric.name })).closest('li')!;
 }
 
-/** The badge: the one focusable image of a tile. */
+/** The badge: the one button of a tile that opens a tooltip. */
 function badgeOf(tileItem: HTMLElement): HTMLElement {
   return within(tileItem)
-    .getAllByRole('img')
-    .find((element) => element.tabIndex === 0)!;
+    .getAllByRole('button')
+    .find((element) => element.hasAttribute('popovertarget'))!;
 }
 
 const WITH_TARGET = threshold({
@@ -556,50 +557,28 @@ describe('the threshold definition over the badge', () => {
   });
   const DEFINITION = 'Target value 10.0 % · green −5% · amber −10%';
 
-  it('Hovering the badge shows the threshold', async () => {
+  /*
+   * Hover, keyboard focus, Escape and one tooltip at a time are the browser's
+   * own (`interestfor`, `popover="hint"`), proved in Playwright on Chromium
+   * (e2e/record-meeting-metrics.spec.ts). jsdom has a press.
+   */
+  it('Tapping the badge shows the threshold', async () => {
     const user = userEvent.setup();
     const tileItem = await onlyTile(tile({ threshold: TEN }));
-    expect(within(tileItem).getByRole('tooltip', { hidden: true })).not.toBeVisible();
+    const badge = badgeOf(tileItem);
+    const tooltip = within(tileItem).getByRole('tooltip', { hidden: true });
+    expect(badge).toHaveAttribute('aria-expanded', 'false');
+    expect(isPopoverOpen(tooltip)).toBe(false);
 
-    await user.hover(badgeOf(tileItem));
+    await user.click(badge);
 
-    const tooltip = within(tileItem).getByRole('tooltip');
-    expect(tooltip).toBeVisible();
+    expect(isPopoverOpen(tooltip)).toBe(true);
+    expect(badge).toHaveAttribute('aria-expanded', 'true');
     expect(tooltip).toHaveTextContent(en.status.amber);
     expect(tooltip).toHaveTextContent(DEFINITION);
 
-    await user.unhover(badgeOf(tileItem));
-    expect(within(tileItem).getByRole('tooltip', { hidden: true })).not.toBeVisible();
-  });
-
-  it('Keyboard focus shows the threshold', async () => {
-    const tileItem = await onlyTile(tile({ threshold: TEN }));
-    const badge = badgeOf(tileItem);
-
-    act(() => badge.focus());
-
-    const tooltip = within(tileItem).getByRole('tooltip');
-    expect(tooltip).toBeVisible();
-    expect(tooltip).toHaveTextContent(DEFINITION);
-    expect(badge).toHaveAccessibleDescription(
-      /^Amber Target value 10\.0\s% · green −5% · amber −10%$/,
-    );
-
-    act(() => badge.blur());
-    expect(within(tileItem).getByRole('tooltip', { hidden: true })).not.toBeVisible();
-  });
-
-  it('Escape closes the tooltip', async () => {
-    const user = userEvent.setup();
-    const tileItem = await onlyTile(tile({ threshold: TEN }));
-    const badge = badgeOf(tileItem);
-    act(() => badge.focus());
-    expect(within(tileItem).getByRole('tooltip')).toBeVisible();
-
-    await user.keyboard('{Escape}');
-
-    expect(within(tileItem).getByRole('tooltip', { hidden: true })).not.toBeVisible();
-    expect(badge).toHaveFocus();
+    await user.click(badge);
+    expect(isPopoverOpen(tooltip)).toBe(true);
   });
 });
 
