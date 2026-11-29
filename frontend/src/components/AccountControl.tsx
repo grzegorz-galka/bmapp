@@ -10,8 +10,10 @@
  * The email is shown only in the menu, where the address itself is the point.
  * The menu is a disclosure rather than an ARIA menu, as the Configuration
  * group is: what it holds is ordinary content and a button, reached by Tab.
+ * Like that group it is a native `popover="auto"`, which the browser closes on
+ * an outside click and on Escape and draws above the page.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../features/auth/AuthProvider';
 import { useCurrentUser } from '../features/auth/useCurrentUser';
@@ -22,17 +24,9 @@ export function AccountControl() {
   const { t } = useTranslation();
   const { status, email, signIn, signOut } = useAuth();
   const user = useCurrentUser().data;
+  // Set only from the panel's toggle event: the browser opens and closes the
+  // popover, and this follows it for `aria-expanded` and the menu's content.
   const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (event: MouseEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointer);
-    return () => document.removeEventListener('mousedown', onPointer);
-  }, [open]);
 
   if (status === 'restoring') {
     return <p className={styles.identity}>{t('auth.restoring')}</p>;
@@ -54,23 +48,14 @@ export function AccountControl() {
   const initials = user?.initials ?? email.slice(0, 1).toUpperCase();
 
   return (
-    <div
-      ref={root}
-      className={styles.account}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && open) {
-          setOpen(false);
-          root.current?.querySelector('button')?.focus();
-        }
-      }}
-    >
+    <>
       <button
         type="button"
         className={`${styles.identity} ${styles.trigger}`}
         aria-expanded={open}
         aria-controls="account-menu"
         aria-label={t('auth.accountLabel', { name })}
-        onClick={() => setOpen(!open)}
+        popoverTarget="account-menu"
       >
         <span className={styles.avatar} aria-hidden="true">
           {initials}
@@ -78,14 +63,21 @@ export function AccountControl() {
         <span className={styles.name}>{name}</span>
         <span className={styles.caret} aria-hidden="true" />
       </button>
-      {open && (
-        <div id="account-menu" className={styles.menu}>
-          <p className={styles.email}>{email}</p>
-          <button type="button" className={controls.button} onClick={() => void signOut()}>
-            {t('auth.signOut')}
-          </button>
-        </div>
-      )}
-    </div>
+      <div
+        id="account-menu"
+        popover="auto"
+        className={styles.menu}
+        onToggle={(event) => setOpen(event.newState === 'open')}
+      >
+        {open && (
+          <>
+            <p className={styles.email}>{email}</p>
+            <button type="button" className={controls.button} onClick={() => void signOut()}>
+              {t('auth.signOut')}
+            </button>
+          </>
+        )}
+      </div>
+    </>
   );
 }

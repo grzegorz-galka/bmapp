@@ -20,6 +20,9 @@ const CONFIGURATION = [
  * their pulse check - and groups the pages that set things up under
  * Configuration. That group is a disclosure rather than an ARIA menu: these
  * are links between pages, and a disclosure keeps ordinary Tab navigation.
+ * Its panel is a native `popover="auto"`, so the browser closes it on an
+ * outside click and on Escape, keeps one header menu open at a time, and draws
+ * it in the top layer above the page.
  *
  * The identity is the account control's own: it reads who is signed in from
  * `/auth/me`, the same query that decides who is an administrator.
@@ -27,25 +30,21 @@ const CONFIGURATION = [
 export function AppHeader() {
   const { t } = useTranslation();
   const { pathname } = useLocation();
-  // Remembered as the address it was opened at, so a change of page - by a
-  // choice in the group or by any other means - folds it away by itself.
-  const [openedAt, setOpenedAt] = useState<string | null>(null);
-  const configOpen = openedAt === pathname;
-  const setConfigOpen = (open: boolean) => setOpenedAt(open ? pathname : null);
-  const group = useRef<HTMLDivElement>(null);
+  // Only the panel's own toggle event sets this: the browser opens and closes
+  // the popover (outside click, Escape, another menu opening), and the state
+  // follows it for `aria-expanded` and for rendering the links only while open.
+  const [configOpen, setConfigOpen] = useState(false);
+  const panel = useRef<HTMLUListElement>(null);
 
   // Exactly these addresses: a team's own pages under /teams/:id belong to
   // that team, not to the register of teams.
   const inConfiguration = CONFIGURATION.some(({ to }) => matchPath(to, pathname));
 
+  // A change of page by any means - a link elsewhere, the browser's back -
+  // folds the group away.
   useEffect(() => {
-    if (!configOpen) return;
-    const onPointer = (event: MouseEvent) => {
-      if (!group.current?.contains(event.target as Node)) setOpenedAt(null);
-    };
-    document.addEventListener('mousedown', onPointer);
-    return () => document.removeEventListener('mousedown', onPointer);
-  }, [configOpen]);
+    panel.current?.hidePopover();
+  }, [pathname]);
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
     [styles.navItem, isActive ? styles.navItemActive : ''].filter(Boolean).join(' ');
@@ -73,45 +72,45 @@ export function AppHeader() {
         <NavLink to="/my-pulse" className={linkClass}>
           {t('nav.myPulse')}
         </NavLink>
-        <div
-          ref={group}
-          className={styles.group}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape' && configOpen) {
-              setConfigOpen(false);
-              group.current?.querySelector('button')?.focus();
-            }
-          }}
+        <button
+          type="button"
+          className={[
+            styles.navItem,
+            styles.groupButton,
+            inConfiguration ? styles.navItemActive : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          aria-expanded={configOpen}
+          aria-controls="nav-configuration"
+          aria-current={inConfiguration ? 'page' : undefined}
+          popoverTarget="nav-configuration"
         >
-          <button
-            type="button"
-            className={[
-              styles.navItem,
-              styles.groupButton,
-              inConfiguration ? styles.navItemActive : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-            aria-expanded={configOpen}
-            aria-controls="nav-configuration"
-            aria-current={inConfiguration ? 'page' : undefined}
-            onClick={() => setConfigOpen(!configOpen)}
-          >
-            {t('nav.configuration')}
-            <span className={styles.caret} aria-hidden="true" />
-          </button>
-          {configOpen && (
-            <ul id="nav-configuration" className={styles.groupList}>
-              {CONFIGURATION.map(({ to, label }) => (
-                <li key={to}>
-                  <NavLink to={to} end className={linkClass} onClick={() => setConfigOpen(false)}>
-                    {t(label)}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+          {t('nav.configuration')}
+          <span className={styles.caret} aria-hidden="true" />
+        </button>
+        <ul
+          ref={panel}
+          id="nav-configuration"
+          popover="auto"
+          className={styles.groupList}
+          onToggle={(event) => setConfigOpen(event.newState === 'open')}
+        >
+          {configOpen &&
+            CONFIGURATION.map(({ to, label }) => (
+              <li key={to}>
+                {/* Choosing the page already shown changes no address. */}
+                <NavLink
+                  to={to}
+                  end
+                  className={linkClass}
+                  onClick={() => panel.current?.hidePopover()}
+                >
+                  {t(label)}
+                </NavLink>
+              </li>
+            ))}
+        </ul>
       </nav>
 
       <div className={styles.controls}>

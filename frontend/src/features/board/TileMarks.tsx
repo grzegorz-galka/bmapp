@@ -14,63 +14,51 @@ import styles from './board.module.css';
 /**
  * The badge in a tile's top-right corner: filled with the status colour, grey
  * with no number or no threshold, naming the target. The full threshold sits
- * in a tooltip that opens on hover and on focus and closes on Escape.
+ * in a toggletip: the browser opens it on hover and on focus (`interestfor`)
+ * and on a press or a tap (`popoverTarget`, `show` so the click after a hover
+ * leaves it open), and closes it on Escape, on a click elsewhere and when
+ * another hint opens. Only `aria-expanded` is kept here, from its `toggle`.
  */
 export function TileBadge({ entry }: { entry: BoardMetric }) {
   const { t } = useTranslation();
   const format = useFormat();
   const tooltipId = useId();
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  const [open, setOpen] = useState(false);
   const { metric, status, set_by_hand: byHand } = entry;
   const target = describeTarget(t, format, metric, entry.threshold);
   const statusWord = t(`status.${status}`);
-  const open = (hovered || focused) && !dismissed;
-  // Escape closes it until the pointer or the focus comes back.
-  const leave = (still: boolean) => {
-    if (!still) setDismissed(false);
-  };
+  // React does not know `interestfor` yet and passes it through as written.
+  const interestFor = { interestfor: tooltipId } as Record<string, string>;
 
   return (
-    <span
-      className={styles.badgeWrap}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => {
-        setHovered(false);
-        leave(focused);
-      }}
-    >
+    <span className={styles.badgeWrap}>
       {byHand && (
         <span className={styles.byHandMark} aria-hidden="true">
           ✎
         </span>
       )}
-      <span
+      <button
+        type="button"
         className={styles.badge}
         data-status={status}
-        role="img"
-        tabIndex={0}
         aria-label={t(byHand ? 'tile.badgeLabelByHand' : 'tile.badgeLabel', {
           status: statusWord,
           target,
         })}
-        aria-describedby={tooltipId}
-        onFocus={() => setFocused(true)}
-        onBlur={() => {
-          setFocused(false);
-          leave(hovered);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape' && open) {
-            event.stopPropagation();
-            setDismissed(true);
-          }
-        }}
+        aria-expanded={open}
+        {...interestFor}
+        popoverTarget={tooltipId}
+        popoverTargetAction="show"
       >
         {target}
-      </span>
-      <span id={tooltipId} role="tooltip" className={styles.tooltip} hidden={!open}>
+      </button>
+      <span
+        id={tooltipId}
+        popover="hint"
+        role="tooltip"
+        className={styles.tooltip}
+        onToggle={(event) => setOpen(event.newState === 'open')}
+      >
         <span className={styles.tooltipStatus}>
           {statusWord}
           {byHand && ` · ${t('status.setByHand')}`}

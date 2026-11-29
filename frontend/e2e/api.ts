@@ -55,6 +55,8 @@ export async function apiAs(request: APIRequestContext, email: string) {
       call<{ id: string; name: string }>('post', '/metric-types', metricType),
     addProject: (teamId: string, project: Record<string, unknown>) =>
       call<{ id: string; code: string }>('post', `/teams/${teamId}/projects`, project),
+    raiseProblem: (teamId: string, problem: Record<string, unknown>) =>
+      call<{ id: string }>('post', `/teams/${teamId}/problems`, problem),
     raiseTask: (teamId: string, task: Record<string, unknown>) =>
       call<{ id: string }>('post', `/teams/${teamId}/tasks`, task),
     /** The signed-in member's own pulse answer; texts left out are blank. */

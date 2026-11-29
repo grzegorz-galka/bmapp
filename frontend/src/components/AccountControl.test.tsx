@@ -77,18 +77,26 @@ describe('the account control', () => {
     expect(signOut).toHaveBeenCalledOnce();
   });
 
-  it('folds the menu away on Escape, back on its trigger', async () => {
+  // Escape and an outside click are the browser's own popover behaviour;
+  // e2e/sign-in-and-out.spec.ts proves them on Chromium.
+
+  it('aria-expanded follows the menu', async () => {
     await renderWithLanguage(<AccountControl />, 'en', {
       auth: { email: 'jan.kowalski@example.com' },
     });
     const trigger = account('Jan Kowalski');
     await userEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
 
-    await userEvent.keyboard('{Escape}');
+    // However the browser closes it, the panel's toggle event folds it away.
+    document.getElementById('account-menu')!.hidePopover();
 
-    expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    expect(trigger).toHaveFocus();
+    expect(await screen.findByRole('button', { name: /^Account/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
     expect(screen.queryByText('jan.kowalski@example.com')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.auth.signOut })).not.toBeInTheDocument();
   });
 
   it('names the account in Polish', async () => {

@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { en } from '../src/i18n/en';
 import { pl } from '../src/i18n/pl';
 import { LANGUAGE_STORAGE_KEY } from '../src/i18n/languages';
 import { organizationToday } from '../src/features/board/organizationDate';
@@ -130,7 +131,7 @@ test('a member records values in Polish and sees them judged', async ({ page, re
   await page.getByRole('button', { name: pl.board.showTiles }).click();
   const tile = (name: string) =>
     page.getByRole('listitem').filter({ has: page.getByRole('heading', { name }) });
-  const badge = (name: string) => tile(name).locator('[role="img"][tabindex="0"]');
+  const badge = (name: string) => tile(name).getByRole('button', { name: /\. Cel: / });
   await expect(tile('Przychód')).toContainText('95,3 %');
   await expect(badge('Przychód')).toHaveText('Cel: 100,0 %');
   await expect(badge('Przychód')).toHaveAccessibleName(`${pl.status.green}. Cel: 100,0 %`);
@@ -288,7 +289,7 @@ test('a member derives a mean from two recorded values', async ({ page, request 
     .getByRole('listitem')
     .filter({ has: page.getByRole('heading', { name: 'OTIF E', exact: true }) });
   await expect(tile).toContainText('93,5 %');
-  await expect(tile.locator('[role="img"][tabindex="0"]')).toHaveAccessibleName(
+  await expect(tile.getByRole('button', { name: /\. Cel: / })).toHaveAccessibleName(
     new RegExp(`^${pl.status.amber}\\. `),
   );
 });
@@ -414,4 +415,196 @@ test('a member derives a weighted mean in the full-width recording view', async 
   await expect(detail).toContainText(/Wyliczono: 92(,0+)?\s%/);
   // The value recorded is the one its sources give now.
   await expect(detail).not.toContainText('Źródła zmieniły się');
+});
+
+/*
+ * The threshold definition over a tile's badge: a toggletip the browser opens
+ * on hover, on keyboard focus and on a press or a tap (`interestfor` and
+ * `popoverTarget` on a `popover="hint"`), and closes on Escape, on a click
+ * elsewhere and when another opens. Hover and focus open it after the
+ * browser's interest delay, so every wait is an assertion that polls.
+ *
+ * Four metrics with the target value 10, green −5 %, amber −10 %: two tiles
+ * to a row at 1280 wide.
+ */
+const DEFINITION = /Target value 10\.0\s% · green −5% · amber −10%/;
+
+async function boardWithFourTiles(page: Page, request: Parameters<typeof apiAs>[0]) {
+  const suffix = uniqueSuffix();
+  const leader = `e2e.lead.${suffix}@example.com`;
+  const member = `e2e.member.${suffix}@example.com`;
+  const admin = await apiAs(request, ADMIN_EMAIL);
+  const team = await admin.registerTeam(`E2E Badge ${suffix}`, leader);
+  await admin.addMember(team.id, member);
+  const next = await admin.openMeeting(team.id, addDays(organizationToday(), 3));
+  for (const [name, value] of [
+    ['Uptime', '10'],
+    ['Coverage', '9.2'],
+    ['Velocity', '5'],
+    ['Lead time', '9.8'],
+  ] as const) {
+    const metric = await admin.addMetric(team.id, {
+      name,
+      unit: '%',
+      decimals: 1,
+      direction: 'higher_is_better',
+    });
+    await admin.addThreshold(team.id, metric.id, {
+      effective_from: '2026-01-01',
+      reason: 'Plan',
+      target_value: '10',
+      green_pct: '5',
+      amber_pct: '10',
+    });
+    await admin.recordValue(team.id, next.id, metric.id, value);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signInAs(page, member);
+  await page.goto(`/teams/${team.id}`);
+  const tile = (name: string) =>
+    page.getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) });
+  const badge = (name: string) => tile(name).getByRole('button', { name: /\. Target: / });
+  const tooltip = (name: string) => tile(name).getByRole('tooltip');
+  await expect(badge('Lead time')).toBeVisible();
+  return { tile, badge, tooltip };
+}
+
+test.describe('the threshold definition over the badge', () => {
+  test('Hovering the badge shows the threshold', async ({ page, request }) => {
+    const { badge, tooltip } = await boardWithFourTiles(page, request);
+    await expect(tooltip('Coverage')).toBeHidden();
+
+    await badge('Coverage').hover();
+
+    await expect(tooltip('Coverage')).toBeVisible();
+    await expect(tooltip('Coverage')).toContainText(en.status.amber);
+    await expect(tooltip('Coverage')).toContainText(DEFINITION);
+    // The pointer leaving both closes it again.
+    await page.mouse.move(5, 5);
+    await expect(tooltip('Coverage')).toBeHidden();
+  });
+
+  test('Keyboard focus shows the threshold', async ({ page, request }) => {
+    const { badge, tooltip } = await boardWithFourTiles(page, request);
+    await expect(badge('Coverage')).toHaveAttribute('aria-expanded', 'false');
+
+    // Tab until the badge has the focus, as a keyboard user would reach it.
+    for (let presses = 0; presses < 60; presses++) {
+      if (await badge('Coverage').evaluate((node) => node === document.activeElement)) break;
+      await page.keyboard.press('Tab');
+    }
+    await expect(badge('Coverage')).toBeFocused();
+
+    await expect(tooltip('Coverage')).toBeVisible();
+    await expect(tooltip('Coverage')).toContainText(DEFINITION);
+    await expect(badge('Coverage')).toHaveAccessibleName(`${en.status.amber}. Target: 10.0\u00a0%`);
+    await expect(badge('Coverage')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test.describe('on a touch screen', () => {
+    test.use({ hasTouch: true });
+
+    test('Tapping the badge shows the threshold', async ({ page, request }) => {
+      const { badge, tooltip } = await boardWithFourTiles(page, request);
+
+      await badge('Coverage').tap();
+
+      await expect(tooltip('Coverage')).toBeVisible();
+      await expect(tooltip('Coverage')).toContainText(DEFINITION);
+      await expect(badge('Coverage')).toHaveAttribute('aria-expanded', 'true');
+      // A second tap leaves it open: the badge shows, it does not toggle.
+      await badge('Coverage').tap();
+      await expect(tooltip('Coverage')).toBeVisible();
+      await expect(badge('Coverage')).toHaveAttribute('aria-expanded', 'true');
+    });
+  });
+
+  test('The tooltip can be hovered', async ({ page, request }) => {
+    const { badge, tooltip } = await boardWithFourTiles(page, request);
+    await badge('Coverage').hover();
+    await expect(tooltip('Coverage')).toBeVisible();
+
+    await tooltip('Coverage').hover();
+    // Longer than the browser's delay before interest is lost (0.25 s by
+    // default); the control below shows the same wait closes it elsewhere.
+    await page.waitForTimeout(1000);
+
+    await expect(tooltip('Coverage')).toBeVisible();
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(1000);
+    await expect(tooltip('Coverage')).toBeHidden();
+  });
+
+  test('Escape closes the tooltip', async ({ page, request }) => {
+    const { badge, tooltip } = await boardWithFourTiles(page, request);
+    await badge('Coverage').click();
+    await expect(tooltip('Coverage')).toBeVisible();
+
+    await page.keyboard.press('Escape');
+
+    await expect(tooltip('Coverage')).toBeHidden();
+    await expect(badge('Coverage')).toBeFocused();
+    await expect(badge('Coverage')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('The tooltip is not clipped', async ({ page, request }) => {
+    const { badge, tooltip } = await boardWithFourTiles(page, request);
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 900 });
+      // The last tile of the first row: the one furthest right on the top line.
+      const last = await page.evaluate(() => {
+        const tiles = [...document.querySelectorAll('li')].filter((item) =>
+          item.querySelector('button[popovertarget]'),
+        );
+        const top = Math.min(...tiles.map((item) => item.getBoundingClientRect().top));
+        const row = tiles.filter((item) => Math.abs(item.getBoundingClientRect().top - top) < 2);
+        const rightmost = row.reduce((a, b) =>
+          a.getBoundingClientRect().right >= b.getBoundingClientRect().right ? a : b,
+        );
+        return rightmost.querySelector('h3, h2, h4')!.textContent!;
+      });
+      await badge(last).click();
+      await expect(tooltip(last)).toBeVisible();
+
+      const box = (await tooltip(last).boundingBox())!;
+      const viewport = page.viewportSize()!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+      // Nothing is drawn over it - probed inside its rounded corners - and
+      // none of its text is cut off inside it.
+      const shown = await tooltip(last).evaluate((node) => {
+        const r = node.getBoundingClientRect();
+        const inset = 10;
+        const points = [
+          [r.left + inset, r.top + inset],
+          [r.right - inset, r.top + inset],
+          [r.left + inset, r.bottom - inset],
+          [r.right - inset, r.bottom - inset],
+          [r.left + r.width / 2, r.top + r.height / 2],
+        ];
+        return {
+          covered: points.filter(([x, y]) => !node.contains(document.elementFromPoint(x!, y!)))
+            .length,
+          overflowing: node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth,
+        };
+      });
+      expect(shown).toEqual({ covered: 0, overflowing: false });
+      await page.keyboard.press('Escape');
+      await expect(tooltip(last)).toBeHidden();
+    }
+  });
+
+  test('One tooltip at a time', async ({ page, request }) => {
+    const { badge, tooltip } = await boardWithFourTiles(page, request);
+    await badge('Coverage').hover();
+    await expect(tooltip('Coverage')).toBeVisible();
+
+    await badge('Velocity').hover();
+
+    await expect(tooltip('Velocity')).toBeVisible();
+    await expect(tooltip('Coverage')).toBeHidden();
+    await expect(page.getByRole('tooltip')).toHaveCount(1);
+  });
 });
