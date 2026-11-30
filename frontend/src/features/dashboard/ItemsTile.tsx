@@ -14,9 +14,6 @@ const STAGE_CLASS = {
   archived: styles.archived,
 } as const;
 
-/** The board's list an item of this kind lives in. */
-const LIST_FRAGMENT = { problem: 'problems', task: 'tasks' } as const;
-
 const boardPath = (teamId: string) => `/teams/${encodeURIComponent(teamId)}`;
 
 /**
@@ -134,7 +131,9 @@ function TeamLinks({ teams }: { teams: DashboardTeam[] }) {
  * overdue is the server's call, on the organization's calendar, so the
  * dashboard and the board agree whatever the reader's time zone. The summary
  * is shown as it was typed, whatever the active language, and leads to the
- * list on the board the item is in.
+ * item's own entry on its board. The stage stays read-only here: stepping
+ * belongs on the board, with its undo, its confirmation before a close and
+ * the item's context in view.
  */
 function AssignedItems({ items, name }: { items: AssignedItem[]; name: string }) {
   const { t } = useTranslation();
@@ -160,7 +159,7 @@ function AssignedItems({ items, name }: { items: AssignedItem[]; name: string })
 
               <div className={styles.identity}>
                 <Link
-                  to={`${boardPath(item.team_id)}#${LIST_FRAGMENT[item.kind]}`}
+                  to={`${boardPath(item.team_id)}#${item.kind}-${item.id}`}
                   state={here}
                   className={styles.summary}
                 >

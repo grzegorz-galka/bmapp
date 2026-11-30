@@ -9,7 +9,8 @@ import { addDays, apiAs, uniqueSuffix } from './api';
 /*
  * Problems and tasks at the board, in Polish: a member raises a problem with
  * its reason, raises a task from it for themselves that is already overdue,
- * steps the task through the PDCA stages and closes it, which archives it.
+ * steps the task through the PDCA stages, takes a step back with Undo, and
+ * closes it, which archives it and leaves focus on the emptied list's heading.
  * The Archived view lists it with its meetings, the dashboard stops listing it
  * as assigned and counts it as archived, and a stranger reads the lists with
  * nothing to operate.
@@ -113,6 +114,20 @@ test('a member keeps a problem and its task to the archive in Polish', async ({
   await taskEntry.getByRole('button', { name: stageLabel('plan', 'do') }).click();
   await taskEntry.getByRole('button', { name: stageLabel('do', 'check') }).click();
   await expect(taskEntry.getByRole('button', { name: stageLabel('check', 'act') })).toBeVisible();
+
+  // A mis-click is taken back from the list; focus stays on the ball.
+  const undo = taskEntry.getByRole('button', {
+    name: pl.items.undoLabel.replace('{{summary}}', taskSummary).replace('{{stage}}', pl.pdca.do),
+  });
+  await expect(undo).toHaveText(pl.items.undo);
+  await undo.click();
+  const backAtDo = taskEntry.getByRole('button', { name: stageLabel('do', 'check') });
+  await expect(backAtDo).toBeVisible();
+  await expect(backAtDo).toBeFocused();
+  await expect(undo).toBeHidden();
+  await expect(taskEntry).toContainText(pl.pdca.do);
+  await backAtDo.click();
+  await expect(taskEntry.getByRole('button', { name: stageLabel('check', 'act') })).toBeVisible();
   await expect(taskEntry).toContainText(pl.pdca.check);
 
   // One more step closes it, so the board asks first.
@@ -123,6 +138,9 @@ test('a member keeps a problem and its task to the archive in Polish', async ({
   await expect(confirm).toBeHidden();
   await expect(taskEntry).toBeHidden();
   await expect(tasks.getByText(pl.items.noTasks)).toBeVisible();
+  // The list is empty, so focus is on its heading rather than the page.
+  await expect(tasks.getByRole('heading', { name: pl.items.tasksHeading })).toBeFocused();
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
   await expect(problemEntry).toBeVisible();
   await expect(
     lists(page).getByText(pl.items.closedAtMeeting.replace('{{count}}', '1')),
@@ -173,7 +191,9 @@ test('a member keeps a problem and its task to the archive in Polish', async ({
   await page.goto(`/teams/${team.id}?meeting=${next.id}`);
   await expect(problemEntry).toContainText(problemSummary);
   await expect(problemEntry).toContainText(pl.pdca.not_started);
-  await expect(lists(page).getByRole('button')).toHaveCount(0);
+  // Only "Assigned to me", which changes what is shown, not an item.
+  await expect(lists(page).getByRole('button')).toHaveCount(1);
+  await expect(lists(page).getByRole('button')).toHaveAccessibleName(pl.items.mineToggle);
   await page.goto(`/teams/${team.id}?meeting=${next.id}&view=archived`);
   await expect(row).toBeVisible();
   await expect(archivedTasks.getByRole('button')).toHaveCount(0);

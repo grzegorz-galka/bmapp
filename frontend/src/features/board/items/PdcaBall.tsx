@@ -45,8 +45,23 @@ export function PdcaSymbol({ stage }: { stage: Stage }) {
  * An item's stage: the ball and the stage's name. Given `onMoveOn`, it is a
  * button that moves the item to the next stage, and its accessible name says
  * both where it is and where it goes.
+ *
+ * While `busy` its step is saving: the button ignores activation and says it
+ * is busy, but is never `disabled`, since a disabled button drops focus and a
+ * keyboard user would lose their place on the list. `itemId` lets the list find
+ * the ball again after a refetch, to put focus back on it.
  */
-export function PdcaBall({ stage, onMoveOn }: { stage: Stage; onMoveOn?: () => void }) {
+export function PdcaBall({
+  stage,
+  onMoveOn,
+  busy = false,
+  itemId,
+}: {
+  stage: Stage;
+  onMoveOn?: () => void;
+  busy?: boolean;
+  itemId?: string;
+}) {
   const { t } = useTranslation();
   const name = t(`pdca.${stage}`);
   const next = nextStage(stage);
@@ -65,7 +80,12 @@ export function PdcaBall({ stage, onMoveOn }: { stage: Stage; onMoveOn?: () => v
       type="button"
       className={`${styles.ball} ${styles.ballButton}`}
       aria-label={t('items.moveStageLabel', { stage: name, next: t(`pdca.${next}`) })}
-      onClick={onMoveOn}
+      aria-disabled={busy || undefined}
+      aria-busy={busy || undefined}
+      data-item-id={itemId}
+      onClick={() => {
+        if (!busy) onMoveOn();
+      }}
     >
       {content}
     </button>

@@ -91,7 +91,8 @@ export function BoardPage() {
   // An address naming a list wants that list in view, and the lists are not
   // drawn while the values are listed: the list wins and the mode is dropped,
   // replacing the entry so going back does not return to the conflict (D5).
-  const namesList = location.hash === '#problems' || location.hash === '#tasks';
+  // An item's own fragment (`#task-<id>`) names its entry, which is in a list.
+  const namesList = /^#(problems|tasks|problem-.+|task-.+)$/.test(location.hash);
   const navigate = useNavigate();
   useEffect(() => {
     if (!namesList || mode !== 'record') return;
@@ -162,6 +163,7 @@ export function BoardPage() {
       metrics={linkable}
       mayChange={mayKeepItems}
       hideNames={hideNames}
+      signedInEmail={signedInEmail}
     />
   );
 

@@ -153,10 +153,12 @@ describe('the assigned items', () => {
     await userEvent.click(
       within(assigned()).getByRole('link', { name: 'Skrócić czas realizacji poniżej 5 dni' }),
     );
-    expect(address()).toHaveTextContent(/^\/teams\/payments#tasks$/);
+    expect(address()).toHaveTextContent(/^\/teams\/payments#task-item-3$/);
+    // The board is told where it was opened from, so it can lead back.
+    expect(screen.getByTestId('location-state')).toHaveTextContent('"screen":"dashboard"');
 
     await userEvent.click(within(assigned()).getByRole('link', { name: 'Deploy pipeline flaky' }));
-    expect(address()).toHaveTextContent(/^\/teams\/platform-core#problems$/);
+    expect(address()).toHaveTextContent(/^\/teams\/platform-core#problem-item-1$/);
   });
 
   it('shows a summary as it was typed, whatever the active language', async () => {
@@ -167,10 +169,27 @@ describe('the assigned items', () => {
     expect(within(list).getByText(pl.pdca.do)).toBeInTheDocument();
   });
 
-  it('offers no control to move a stage from the dashboard', async () => {
+  it("An assigned item's stage is shown, not operated", async () => {
     await renderTile();
+    const atDo = within(assigned()).getByText('Deploy pipeline flaky').closest('li')!;
 
+    // Named in words beside the symbol, which is decorative.
+    expect(within(atDo).getByText(en.pdca.do)).toBeInTheDocument();
+    expect(atDo.querySelector('svg[data-stage="do"]')).toHaveAttribute('aria-hidden', 'true');
     expect(within(assigned()).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it("Only the viewer's active items are listed", async () => {
+    // Which items are the viewer's and active is the server's call; the tile
+    // lists exactly those it is given and adds none of the teams' others.
+    const [activeTask] = summary.assigned_items;
+    await renderTile({ items: [activeTask!] });
+
+    const rows = within(assigned()).getAllByRole('listitem');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('Skrócić czas realizacji poniżej 5 dni');
+    expect(within(assigned()).queryByText('Deploy pipeline flaky')).not.toBeInTheDocument();
+    expect(within(assigned()).queryByText('Runbook missing')).not.toBeInTheDocument();
   });
 
   it('The viewer has no assigned items', async () => {
