@@ -204,6 +204,12 @@ export function ItemDialog({
     else save();
   }
 
+  // Raising a task replaces this dialog, so with unsaved edits it would drop
+  // them silently; the control is held back until they are saved or cancelled.
+  const unsaved =
+    item !== undefined &&
+    Object.keys(changedFields(bodyOf(kind, formFor(target)), bodyOf(kind, form))).length > 0;
+
   const error = (field: string) => describeFieldFailure(t, mutation.error, field);
   const otherError = describeOtherFailure(t, mutation.error, FIELDS);
   const heading = item
@@ -419,9 +425,24 @@ export function ItemDialog({
               {otherError}
             </p>
           )}
+          {kind === 'problem' && item && unsaved && (
+            <p id={id('raise-task-hint')} className={styles.hint}>
+              {t('items.raiseTaskUnsaved')}
+            </p>
+          )}
           <span className={`${teamStyles.actions} ${styles.dialogActions}`}>
             {kind === 'problem' && item && (
-              <button type="button" className={controls.button} onClick={() => onRaiseTask(item)}>
+              // aria-disabled rather than disabled, so the control stays
+              // focusable and its hint stays reachable from it.
+              <button
+                type="button"
+                className={controls.button}
+                aria-disabled={unsaved ? 'true' : undefined}
+                aria-describedby={unsaved ? id('raise-task-hint') : undefined}
+                onClick={() => {
+                  if (!unsaved) onRaiseTask(item);
+                }}
+              >
                 {t('items.taskFromProblem')}
               </button>
             )}

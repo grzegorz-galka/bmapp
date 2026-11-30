@@ -217,6 +217,46 @@ describe('problems and tasks are added and changed in a dialog', () => {
     ]);
   });
 
+  it('Unsaved edits hold the control back', async () => {
+    fixtures.items!.problems.active = [problem({ summary: 'Builds are flaky' })];
+    const user = await renderBoard('pl');
+
+    await user.click(await screen.findByRole('button', { name: 'Zmień: Builds are flaky' }));
+    const dialog = screen.getByRole('dialog', { name: pl.items.editProblemHeading });
+    const reason = within(dialog).getByLabelText(pl.items.reasonLabel);
+    await user.clear(reason);
+    await user.type(reason, 'Shared runners');
+    const raise = within(dialog).getByRole('button', { name: pl.items.taskFromProblem });
+    await user.click(raise);
+
+    // Still the problem, with the edit kept; no task dialog took its place.
+    expect(screen.getByRole('dialog', { name: pl.items.editProblemHeading })).toBe(dialog);
+    expect(reason).toHaveValue('Shared runners');
+    expect(screen.queryByRole('dialog', { name: pl.items.newTaskHeading })).not.toBeInTheDocument();
+    // Held back, not disabled: it stays focusable and says why.
+    expect(raise).toHaveAttribute('aria-disabled', 'true');
+    expect(raise).toBeEnabled();
+    expect(raise).toHaveAccessibleDescription(pl.items.raiseTaskUnsaved);
+    expect(within(dialog).getByText(pl.items.raiseTaskUnsaved)).toBeVisible();
+    expect(sent('POST', `${ITEMS}/tasks`)).toEqual([]);
+  });
+
+  it('Without unsaved edits a task is raised', async () => {
+    fixtures.items!.problems.active = [problem({ summary: 'Builds are flaky' })];
+    const user = await renderBoard();
+
+    await user.click(await screen.findByRole('button', { name: 'Change: Builds are flaky' }));
+    const problemDialog = screen.getByRole('dialog', { name: en.items.editProblemHeading });
+    const raise = within(problemDialog).getByRole('button', { name: en.items.taskFromProblem });
+    expect(raise).not.toHaveAttribute('aria-disabled');
+    expect(raise).not.toHaveAttribute('aria-describedby');
+    expect(within(problemDialog).queryByText(en.items.raiseTaskUnsaved)).not.toBeInTheDocument();
+
+    await user.click(raise);
+    const dialog = screen.getByRole('dialog', { name: en.items.newTaskHeading });
+    expect(within(dialog).getByLabelText(en.items.problemLabel)).toHaveValue('problem-1');
+  });
+
   it('A rejection is shown in the active language', async () => {
     fixtures.items!.tasks.active = [task({ summary: 'Update the agenda' })];
     fixtures.write = () =>
@@ -286,5 +326,47 @@ describe('the dialog and the confirmation, beyond the scenarios', () => {
     );
     const confirm = screen.getByRole('dialog', { name: en.items.confirmCloseHeading });
     expect(within(confirm).queryByText(en.errors['task.archived'])).not.toBeInTheDocument();
+  });
+});
+
+describe('a stage set or a close made in the dialog', () => {
+  it('A stage set in the dialog offers no undo', async () => {
+    fixtures.items!.problems.active = [problem({ summary: 'Builds are flaky', stage: 'check' })];
+    const user = await renderBoard();
+
+    await user.click(await screen.findByRole('button', { name: 'Change: Builds are flaky' }));
+    const dialog = screen.getByRole('dialog', { name: en.items.editProblemHeading });
+    await user.selectOptions(within(dialog).getByLabelText(en.items.stageLabel), 'plan');
+    await user.click(within(dialog).getByRole('button', { name: en.items.save }));
+
+    const [entry] = await within(listOf(en.items.problemsHeading)).findAllByRole('listitem');
+    await waitFor(() => expect(entry).toHaveTextContent(en.pdca.plan));
+    expect(sent('PATCH', `${ITEMS}/problems/problem-1`)).toEqual([{ stage: 'plan' }]);
+    expect(within(entry!).queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
+  });
+
+  it('Focus moves to the entry before', async () => {
+    fixtures.items!.tasks.active = [
+      task({ id: 't-1', summary: 'Update the agenda', stage: 'do' }),
+      task({ id: 't-2', summary: 'Book the room', stage: 'do' }),
+      task({ id: 't-3', summary: 'Send the minutes', stage: 'do' }),
+    ];
+    const user = await renderBoard();
+
+    await user.click(await screen.findByRole('button', { name: 'Change: Send the minutes' }));
+    const dialog = screen.getByRole('dialog', { name: en.items.editTaskHeading });
+    await user.selectOptions(within(dialog).getByLabelText(en.items.stageLabel), 'act');
+    await user.click(within(dialog).getByRole('button', { name: en.items.save }));
+    const confirm = screen.getByRole('dialog', { name: en.items.confirmCloseHeading });
+    await user.click(within(confirm).getByRole('button', { name: en.items.confirmClose }));
+
+    await waitFor(() =>
+      expect(within(listOf(en.items.tasksHeading)).getAllByRole('listitem')).toHaveLength(2),
+    );
+    await waitFor(() => expect((document.activeElement as HTMLElement).dataset.itemId).toBe('t-2'));
+    expect(document.activeElement).toHaveAccessibleName(
+      `${en.pdca.do}: move on to ${en.pdca.check}`,
+    );
   });
 });

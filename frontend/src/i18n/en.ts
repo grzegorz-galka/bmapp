@@ -157,6 +157,25 @@ export const en = {
     editLabel: 'Change: {{summary}}',
     // Starts with the stage named beside the symbol, so a voice user can say what they see.
     moveStageLabel: '{{stage}}: move on to {{next}}',
+    // Said once a change from the list has saved, in a polite live region.
+    announceStep: '“{{summary}}” moved to {{stage}}',
+    announceUndo: '“{{summary}}” moved back to {{stage}}',
+    announceClosed: '“{{summary}}” closed and archived',
+    undo: 'Undo',
+    undoLabel: 'Undo: move {{summary}} back to {{stage}}',
+    // One toggle over both lists; the counts above still state every active item.
+    mineToggle: 'Assigned to me',
+    mineCount_one: '{{count}} assigned to you',
+    mineCount_few: '{{count}} assigned to you',
+    mineCount_many: '{{count}} assigned to you',
+    mineCount_other: '{{count}} assigned to you',
+    noProblemsMine: 'No open problems are assigned to you.',
+    noTasksMine: 'No open tasks are assigned to you.',
+    // Read before the entry an address names, so the mark is not an outline alone.
+    askedFor: 'Asked for:',
+    notActive_problem: 'This problem is no longer among the active ones.',
+    notActive_task: 'This task is no longer among the active ones.',
+    notActiveLink: 'See the archive',
     newProblemHeading: 'New problem',
     newTaskHeading: 'New task',
     editProblemHeading: 'Change problem',
@@ -176,6 +195,7 @@ export const en = {
     saving: 'Saving…',
     cancel: 'Cancel',
     taskFromProblem: 'Raise a task from this problem',
+    raiseTaskUnsaved: 'Save or cancel your changes to raise a task from this problem.',
     confirmCloseHeading: 'Close and archive?',
     confirmCloseBody:
       '“{{summary}}” will be closed and moved to the archive. An archived item cannot be changed or reopened.',

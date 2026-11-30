@@ -29,6 +29,7 @@ import {
   noItems,
   problem,
   pulseResults,
+  task,
   serveBoard,
   SEVEN_ANSWERS,
   TEAM_ID,
@@ -1216,5 +1217,45 @@ describe("a tile's source icon", () => {
 
     const icon = within(tileNamed('Lead time')).getByRole('img', { name: en.sourceIcon.custom });
     expect(icon).toHaveAttribute('title', en.sourceIcon.custom);
+  });
+});
+
+describe('"Assigned to me" belongs to the visit', () => {
+  // specs/problems-and-tasks/spec.md, "The board shows only the viewer's items on request".
+  const ME = { employee_id: 'emp-bartek', email: MEMBER, display_name: MEMBER_NAME };
+
+  beforeEach(() => {
+    fixtures.items = noItems();
+    fixtures.items.tasks.active = [
+      task({ id: 't-1', summary: 'Update the agenda', responsible: ME }),
+      task({ id: 't-2', summary: 'Book the room' }),
+    ];
+  });
+
+  const toggle = () => screen.getByRole('button', { name: en.items.mineToggle });
+  const tasksShown = () =>
+    within(screen.getByRole('region', { name: en.items.tasksHeading })).findAllByRole('listitem');
+  const stored = () => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].sort();
+
+  it('The toggle starts off', async () => {
+    const user = userEvent.setup();
+    await renderWithAddress('?meeting=m-2026-10-14');
+    expect(await tasksShown()).toHaveLength(2);
+    const storedBefore = stored();
+
+    await user.click(toggle());
+
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
+    expect(await tasksShown()).toHaveLength(1);
+    // Neither the address nor storage carries it.
+    expect(address().toString()).toBe('meeting=m-2026-10-14');
+    expect(stored()).toEqual(storedBefore);
+
+    // Opened again, or reloaded: off, and every active item listed.
+    const reloaded = `?${address().toString()}`;
+    cleanup();
+    await renderWithAddress(reloaded);
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
+    expect(await tasksShown()).toHaveLength(2);
   });
 });

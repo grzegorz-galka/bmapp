@@ -153,10 +153,29 @@ test('filling the pulse check opens the answer form', async ({ page, request }) 
 });
 
 test("an assigned task leads to the board's tasks list", async ({ page, request }) => {
-  const { viewer, teamName, team, leader } = await scene(request);
-  const me = (await leader.team(team.id)).members.find((member) => member.email === viewer)!;
+  const { suffix, viewer, teamName, team, leader } = await scene(request);
+  const colleague = `e2e.dashboard.colleague.${suffix}@example.com`;
+  await leader.addMember(team.id, colleague);
+  const members = (await leader.team(team.id)).members;
+  const me = members.find((member) => member.email === viewer)!;
+  const them = members.find((member) => member.email === colleague)!;
   const summary = `Separate test database ${uniqueSuffix()}`;
-  await leader.raiseTask(team.id, { summary, responsible_employee_id: me.employee_id });
+  const raised = await leader.raiseTask(team.id, {
+    summary,
+    responsible_employee_id: me.employee_id,
+  });
+  // Someone else's, which "Assigned to me" leaves out.
+  const theirTask = `Book the room ${suffix}`;
+  const theirProblem = `Builds are flaky ${suffix}`;
+  await leader.raiseTask(team.id, {
+    summary: theirTask,
+    responsible_employee_id: them.employee_id,
+  });
+  await leader.raiseProblem(team.id, {
+    summary: theirProblem,
+    reason: 'Shared test database',
+    responsible_employee_id: them.employee_id,
+  });
   await useLanguage(page, 'en');
   await signInAs(page, viewer);
   await page.goto('/');
@@ -167,10 +186,33 @@ test("an assigned task leads to the board's tasks list", async ({ page, request 
   await expect(items).toContainText(teamName);
   await link.click();
 
-  await expect(page).toHaveURL(new RegExp(`/teams/${team.id}#tasks$`));
+  await expect(page).toHaveURL(new RegExp(`/teams/${team.id}#task-${raised.id}$`));
+  // The task's own entry: in view, marked in words as the one asked for, and focused.
+  const entry = page.locator(`#task-${raised.id}`);
+  await expect(entry).toBeInViewport();
+  await expect(entry).toHaveAttribute('aria-current', 'true');
+  await expect(entry).toContainText(en.items.askedFor);
   await expect(
-    page.getByRole('heading', { name: en.items.tasksHeading, exact: true }),
-  ).toBeInViewport();
+    entry.getByRole('button', { name: en.items.editLabel.replace('{{summary}}', summary) }),
+  ).toBeFocused();
+
+  const problems = page.getByRole('region', { name: en.items.problemsHeading, exact: true });
+  const tasks = page.getByRole('region', { name: en.items.tasksHeading, exact: true });
+  await expect(tasks.getByText(theirTask)).toBeVisible();
+  await expect(problems.getByText(theirProblem)).toBeVisible();
+
+  const mine = page.getByRole('button', { name: en.items.mineToggle });
+  await expect(mine).toHaveAttribute('aria-pressed', 'false');
+  await mine.click();
+
+  await expect(mine).toHaveAttribute('aria-pressed', 'true');
+  await expect(tasks.getByRole('listitem')).toHaveCount(1);
+  await expect(tasks.getByRole('listitem')).toContainText(summary);
+  await expect(problems.getByText(en.items.noProblemsMine)).toBeVisible();
+  await expect(problems.getByText(theirProblem)).toHaveCount(0);
+  // Every active item is still counted.
+  await expect(tasks).toContainText('Open: 2');
+  await expect(tasks).toContainText('1 assigned to you');
 });
 
 /**
