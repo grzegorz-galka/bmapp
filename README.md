@@ -5,24 +5,18 @@ that software teams here run along Kaizen / Lean lines: metrics judged green,
 amber or red against their thresholds, with their trends, the problems the team is working through, and the tasks it
 has agreed.
 
-This repository currently contains the **walking skeleton**. One vertical slice
-is real end to end through the UI, the API, a service layer and PostgreSQL:
-register a team and see the registered teams, at `/teams`; each team has a
-members page and a meetings page, where its weekly schedule is set and its
-board meetings are prepared; a metric settings page at `/teams/:teamId/metrics`,
-where its leader defines metrics and their thresholds, optionally linked to a
-metric type; a metric types page at `/metric-types`, where administrators keep
-the standard definitions and thresholds that linked metrics follow; and its
-board at
-`/teams/:teamId`, where members record each meeting's values and read their
-trends, answer and review the weekly pulse check, and keep the team's
-problems and tasks from raising to the archive. On top of it sits
-the **dashboard** (*Pulpit*) at `/`, the landing page — the company
-declarations, your teams and the countdown to the next board meeting, your
-coming board meetings with what is still to be recorded and answered, and your
-teams' problems and tasks with the ones assigned to you. From a meeting row you
-prepare its data, fill your pulse check or, on the day, start it. See
-`openspec/` for what is specified and `CLAUDE.md` for the conventions.
+BMAPP is a working application. Teams run their weekly board meetings in it:
+they schedule and open meetings, record metric values against versioned
+thresholds (with company-wide metric types, derived metrics, and metrics of the
+projects and products a team follows), keep problems and tasks through their
+PDCA stages to the archive, and answer a weekly pulse check. It opens on a
+personal dashboard (*Pulpit*) at `/` - your teams, your coming board meetings
+and what is still owed for them, and the problems and tasks assigned to you -
+and reads in English or Polish, in a dark or a light theme.
+
+Each capability is specified in `openspec/specs/`; `CLAUDE.md` holds the
+conventions and `SECURITY.md` the security concept. Not yet built: editable
+**targets** - the company declarations are still constants.
 
 > **The dashboard's declarations are constants.** Everything else on it comes
 > from recorded data through one read-only endpoint, `GET /dashboard`. The
@@ -74,7 +68,7 @@ chosen password works.
 | Email                   | First-time password |
 |-------------------------|---------------------|
 | `admin@example.com`     | `adexco`            |
-| `grzegorz.galka@pse.pl` | `grgapspl`          |
+| `adam.walek@example.com` | `adwaexco`          |
 | `admin@company.com`     | `adcoco`            |
 
 Only a recorded employee - someone who has been put on a team - or an
@@ -136,6 +130,12 @@ old tree and fails on the new import:
 ```bash
 docker compose up -d --build --renew-anon-volumes frontend
 ```
+
+**PostgreSQL 18 keeps its data elsewhere.** Version 18 images put the cluster
+in a version-specific subdirectory of `/var/lib/postgresql`, so
+`docker-compose.yml` mounts the volume there rather than at
+`/var/lib/postgresql/data`; a version 18 server will not start against a volume
+mounted the old way.
 
 **Port already in use?** Every published port is configurable, so the stack can
 coexist with another Postgres or API on the same machine:
@@ -412,4 +412,16 @@ the backend's domain changes (Vite inlines `VITE_*` at build time).
 railway up backend --path-as-root --service backend
 railway up frontend --path-as-root --service frontend
 ```
+
+## Open decisions
+
+Decisions are recorded in the `design.md` of the change that settles them, under
+*Decisions* (with the alternatives considered) or *Open Questions*. Still open:
+
+- Whether metric values are only typed in at the meeting or also imported from
+  external systems (Jira, CI, etc.). Either way a value belongs to a meeting, so
+  an import would have to attach to one; what is open is whether import exists
+  at all.
+- Retention period for archived items and recorded meetings.
+- Whether a meeting records attendance.
 

@@ -42,10 +42,10 @@ def test_an_underscore_splits_and_a_hyphen_does_not() -> None:
 
 def test_stored_values_win_over_the_email() -> None:
     """Scenario: Stored values win over the email."""
-    name = display_name("grzegorz.galka@pse.pl", "Grzegorz", "Gałka")
+    name = display_name("adam.walek@example.com", "Adam", "Wałek")
 
-    assert name == "Grzegorz Gałka"
-    assert initials(name) == "GG"
+    assert name == "Adam Wałek"
+    assert initials(name) == "AW"
 
 
 def test_only_a_surname_is_stored() -> None:

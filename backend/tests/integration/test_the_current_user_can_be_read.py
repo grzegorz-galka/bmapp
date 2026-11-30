@@ -15,23 +15,23 @@ from tests.integration.teams_api import register
 def test_the_current_user_is_returned(
     client: TestClient, client_as: Callable[[str], TestClient], session: Session
 ) -> None:
-    register(client, name="Platform", leader="grzegorz.galka@pse.pl")
+    register(client, name="Platform", leader="adam.walek@example.com")
     employee = session.scalars(
-        select(Employee).where(Employee.email == "grzegorz.galka@pse.pl")
+        select(Employee).where(Employee.email == "adam.walek@example.com")
     ).one()
-    employee.name, employee.surname = "Grzegorz", "Gałka"
+    employee.name, employee.surname = "Adam", "Wałek"
     session.flush()
 
-    response = client_as("grzegorz.galka@pse.pl").get("/auth/me")
+    response = client_as("adam.walek@example.com").get("/auth/me")
 
     assert response.status_code == 200
     assert response.json() == {
-        "email": "grzegorz.galka@pse.pl",
+        "email": "adam.walek@example.com",
         "is_admin": False,
-        "name": "Grzegorz",
-        "surname": "Gałka",
-        "display_name": "Grzegorz Gałka",
-        "initials": "GG",
+        "name": "Adam",
+        "surname": "Wałek",
+        "display_name": "Adam Wałek",
+        "initials": "AW",
     }
 
 

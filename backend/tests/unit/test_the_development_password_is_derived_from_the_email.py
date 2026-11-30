@@ -8,7 +8,7 @@ from app.services.dev_login import dev_password
 @pytest.mark.parametrize(
     ("email", "password"),
     [
-        ("grzegorz.galka@pse.pl", "grgapspl"),
+        ("adam.walek@example.com", "adwaexco"),
         ("admin@company.com", "adcoco"),
     ],
 )
@@ -41,4 +41,4 @@ def test_digits_count_as_characters_not_separators() -> None:
 
 
 def test_the_one_letter_password_of_the_earlier_rule_is_not_the_password() -> None:
-    assert dev_password("grzegorz.galka@pse.pl") != "ggpp"
+    assert dev_password("adam.walek@example.com") != "ggpp"

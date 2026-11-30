@@ -30,7 +30,7 @@ from tests.integration.teams_api import add, member_id, register
 pytestmark = pytest.mark.integration
 
 HOST = "jan.kowalski@example.com"
-NAMED = "grzegorz.galka@pse.pl"
+NAMED = "adam.walek@example.com"
 SILENT = "anna.maria.nowak@example.com"
 
 
@@ -76,7 +76,7 @@ def test_a_responsible_member_carries_a_stored_name(
     """Scenario: A responsible member carries a stored name."""
     freeze_today(monkeypatch)
     team = _team(client, NAMED)
-    _store_name(session, NAMED, "Grzegorz", "Gałka")
+    _store_name(session, NAMED, "Adam", "Wałek")
     responsible = member_id(team, NAMED)
 
     problem = raise_problem(client, team["id"], responsible_employee_id=responsible)
@@ -85,11 +85,11 @@ def test_a_responsible_member_carries_a_stored_name(
     assert problem["responsible"] == {
         "employee_id": responsible,
         "email": NAMED,
-        "display_name": "Grzegorz Gałka",
+        "display_name": "Adam Wałek",
     }
     assert task["responsible"] == problem["responsible"]
     assert [p["responsible"]["display_name"] for p in items_of(client, team["id"], "problems")] == [
-        "Grzegorz Gałka"
+        "Adam Wałek"
     ]
 
 
@@ -99,7 +99,7 @@ def test_metric_owners_and_pulse_respondents_carry_display_names(
     """The owner of a missing metric, who answered the pulse check and who has not."""
     freeze_today(monkeypatch)
     team = _team(client, NAMED, SILENT)
-    _store_name(session, NAMED, None, "Gałka")
+    _store_name(session, NAMED, None, "Wałek")
     add_metric(client, team["id"], "Open bugs", owner_employee_id=member_id(team, SILENT))
     meeting = open_meeting(client, team["id"], "2026-10-14")
     answer(client_as(NAMED), team["id"], meeting["id"])
@@ -108,7 +108,7 @@ def test_metric_owners_and_pulse_respondents_carry_display_names(
     pulse = results_of(client, team["id"], meeting["id"])
 
     assert missing["owner"]["display_name"] == "Anna Maria Nowak"
-    assert [(a["email"], a["display_name"]) for a in pulse["answers"]] == [(NAMED, "Gałka")]
+    assert [(a["email"], a["display_name"]) for a in pulse["answers"]] == [(NAMED, "Wałek")]
     assert [(m["email"], m["display_name"]) for m in pulse["missing"]] == [
         (SILENT, "Anna Maria Nowak"),
         ("lead@example.com", "Lead"),
@@ -124,7 +124,7 @@ def test_a_recorder_with_no_employee_record_is_named_from_the_email(
     email. A member who records a value is named by what is stored.
     """
     team = _team(client, NAMED)
-    _store_name(session, NAMED, "Grzegorz", "Gałka")
+    _store_name(session, NAMED, "Adam", "Wałek")
     metric = add_metric(client, team["id"])
     threshold = add_threshold(client, team["id"], metric["id"], green="10", amber="5")
     old = open_meeting(client, team["id"], "2026-10-07")
@@ -146,7 +146,7 @@ def test_a_recorder_with_no_employee_record_is_named_from_the_email(
         v["recorded_by_display_name"] for v in thresholds_of(client, team["id"], metric["id"])
     ] == ["Admin"]
     assert by_admin["recorded_by_display_name"] == "Admin"
-    assert by_member["recorded_by_display_name"] == "Grzegorz Gałka"
+    assert by_member["recorded_by_display_name"] == "Adam Wałek"
     assert corrected.json()["recorded_by_display_name"] == "Admin"
     assert (correction["corrected_by_email"], correction["corrected_by_display_name"]) == (
         ADMIN_EMAIL,

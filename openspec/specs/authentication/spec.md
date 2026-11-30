@@ -264,8 +264,8 @@ the password given is not exactly the email's current development password.
 
 #### Scenario: Dots and the at-sign split the email
 
-- **WHEN** a sign-in is requested for `grzegorz.galka@pse.pl` with the password
-  `grgapspl`, or for `admin@company.com` with the password `adcoco`, each email
+- **WHEN** a sign-in is requested for `adam.walek@example.com` with the password
+  `adwaexco`, or for `admin@company.com` with the password `adcoco`, each email
   belonging to a recorded employee who has not chosen a password
 - **THEN** the password is accepted, no token is issued, and a new password is asked for
 
@@ -289,9 +289,9 @@ the password given is not exactly the email's current development password.
 
 #### Scenario: The password follows the normalised email
 
-- **WHEN** a sign-in is requested for `  Grzegorz.Galka@PSE.pl `, a recorded employee
-  who has not chosen a password, with the password `grgapspl`
-- **THEN** the password is accepted for `grzegorz.galka@pse.pl` and a new password is
+- **WHEN** a sign-in is requested for `  Adam.Walek@EXAMPLE.com `, a recorded employee
+  who has not chosen a password, with the password `adwaexco`
+- **THEN** the password is accepted for `adam.walek@example.com` and a new password is
   asked for
 
 #### Scenario: A wrong password is refused
@@ -304,7 +304,7 @@ the password given is not exactly the email's current development password.
 
 #### Scenario: The one-letter password of the earlier rule is refused
 
-- **WHEN** a sign-in is requested for `grzegorz.galka@pse.pl`, a recorded employee who
+- **WHEN** a sign-in is requested for `adam.walek@example.com`, a recorded employee who
   has not chosen a password, with the password `ggpp`
 - **THEN** no token is issued and the request is refused with HTTP 401 and the code
   `auth.password_incorrect` on the field `password`
@@ -468,7 +468,7 @@ over 100 characters once trimmed SHALL be refused with the code
 
 #### Scenario: Keeping the derived password is refused
 
-- **WHEN** `grzegorz.galka@pse.pl` sets their first password to `grgapspl`
+- **WHEN** `adam.walek@example.com` sets their first password to `adwaexco`
 - **THEN** nothing is stored and the request is refused with the code
   `dev_password.unchanged` on the field `new_password`
 
@@ -488,7 +488,7 @@ the current password again, with a new password asked for at the next sign-in.
 
 #### Scenario: The derived password no longer signs in
 
-- **WHEN** `grzegorz.galka@pse.pl`, who has chosen a password, signs in with `grgapspl`
+- **WHEN** `adam.walek@example.com`, who has chosen a password, signs in with `adwaexco`
 - **THEN** no token is issued and the request is refused with the code
   `auth.password_incorrect` on the field `password`
 
@@ -499,8 +499,8 @@ the current password again, with a new password asked for at the next sign-in.
 
 #### Scenario: Removing the stored password restores the derived one
 
-- **WHEN** the stored password of `grzegorz.galka@pse.pl` is removed and they sign in
-  with `grgapspl`
+- **WHEN** the stored password of `adam.walek@example.com` is removed and they sign in
+  with `adwaexco`
 - **THEN** the password is accepted, no token is issued, and a new password is asked for
 
 ### Requirement: Development passwords are kept only as salted hashes
@@ -565,11 +565,11 @@ leave the stored value unchanged. No employee record SHALL be created this way.
 
 #### Scenario: Name claims are stored
 
-- **WHEN** `grzegorz.galka@pse.pl`, a recorded employee with no name stored, asks who
-  they are with a broker token carrying `given_name` "Grzegorz" and `family_name`
-  "Gałka"
-- **THEN** their stored name and surname become "Grzegorz" and "Gałka", and the display
-  name returned is "Grzegorz Gałka"
+- **WHEN** `adam.walek@example.com`, a recorded employee with no name stored, asks who
+  they are with a broker token carrying `given_name` "Adam" and `family_name`
+  "Wałek"
+- **THEN** their stored name and surname become "Adam" and "Wałek", and the display
+  name returned is "Adam Wałek"
 
 #### Scenario: A token without name claims changes nothing
 

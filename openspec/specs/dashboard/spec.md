@@ -350,8 +350,8 @@ The system SHALL display the signed-in person's display name, as the `team-membe
 
 #### Scenario: Stored names give the initials
 
-- **WHEN** the summary is loaded for a person whose stored name and surname are "Grzegorz" and "Gałka"
-- **THEN** the header shows "Grzegorz Gałka" and the initials "GG"
+- **WHEN** the summary is loaded for a person whose stored name and surname are "Adam" and "Wałek"
+- **THEN** the header shows "Adam Wałek" and the initials "AW"
 
 #### Scenario: A session is offered
 

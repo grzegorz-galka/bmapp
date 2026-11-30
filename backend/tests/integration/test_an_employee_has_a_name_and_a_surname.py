@@ -29,12 +29,12 @@ def test_reassignment_keeps_the_name(client: TestClient, session: Session) -> No
     """Scenario: Reassignment keeps the name."""
     platform = register(client, "Platform")
     quality = register(client, "Quality")
-    add(client, platform["id"], "grzegorz.galka@pse.pl")
-    employee = _employee(session, "grzegorz.galka@pse.pl")
-    employee.name, employee.surname = "Grzegorz", "Gałka"
+    add(client, platform["id"], "adam.walek@example.com")
+    employee = _employee(session, "adam.walek@example.com")
+    employee.name, employee.surname = "Adam", "Wałek"
     session.commit()
 
-    add(client, quality["id"], "GRZEGORZ.GALKA@pse.pl")
+    add(client, quality["id"], "ADAM.WALEK@example.com")
 
-    employee = _employee(session, "grzegorz.galka@pse.pl")
-    assert (employee.name, employee.surname) == ("Grzegorz", "Gałka")
+    employee = _employee(session, "adam.walek@example.com")
+    assert (employee.name, employee.surname) == ("Adam", "Wałek")

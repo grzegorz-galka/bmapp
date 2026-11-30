@@ -134,7 +134,7 @@ describe('the assigned items', () => {
     expect(undated).toHaveTextContent('Runbook missing');
     expect(undated).toHaveTextContent(en.items.noDueDate);
 
-    expect(screen.getByText('Assigned to Grzegorz Gałka')).toBeInTheDocument();
+    expect(screen.getByText('Assigned to Adam Wałek')).toBeInTheDocument();
   });
 
   it('An overdue item is distinguished', async () => {

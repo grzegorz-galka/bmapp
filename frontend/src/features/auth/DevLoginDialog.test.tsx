@@ -57,11 +57,11 @@ function open(onSubmit = vi.fn<Submit>(async () => null), onClose = vi.fn(), ini
 
 describe('DevLoginDialog', () => {
   it('asks for an email and a password, with the email pre-filled', async () => {
-    const props = open(undefined, undefined, 'grzegorz.galka@pse.pl');
+    const props = open(undefined, undefined, 'adam.walek@example.com');
     await renderWithLanguage(<DevLoginDialog {...props} />, 'en');
 
     expect(screen.getByRole('dialog', { name: en.auth.devLoginTitle })).toBeInTheDocument();
-    expect(screen.getByLabelText(en.auth.devLoginEmail)).toHaveValue('grzegorz.galka@pse.pl');
+    expect(screen.getByLabelText(en.auth.devLoginEmail)).toHaveValue('adam.walek@example.com');
     expect(screen.getByLabelText(en.auth.devLoginPassword)).toHaveValue('');
   });
 
@@ -91,7 +91,7 @@ describe('DevLoginDialog', () => {
           ).toBeInTheDocument();
         }
         expect(window).not.toHaveTextContent(
-          /grgapspl|jakoexco|first two characters|pierwsze dwa znaki|derived|wyprowadz/i,
+          /adwaexco|jakoexco|first two characters|pierwsze dwa znaki|derived|wyprowadz/i,
         );
         unmount();
       }

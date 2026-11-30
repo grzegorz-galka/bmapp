@@ -103,13 +103,13 @@ describe("The viewer's own meetings to host are marked", () => {
 
   it('The host sees their meeting marked', async () => {
     // The viewer of the summary, in another case: compared lower-cased.
-    hostedBy('G.Galka@pse.pl');
+    hostedBy('A.Walek@example.com');
     await renderWithLanguage(<MyMeetingsPage />, 'en');
     await screen.findByRole('region', { name: en.meetings.upcomingHeading });
 
     const row = upcomingRow();
     expect(row).toHaveTextContent(en.meetings.youHost);
-    expect(row).not.toHaveTextContent(/galka/i);
+    expect(row).not.toHaveTextContent(/walek/i);
   });
 
   it("Another member's meeting is not marked", async () => {

@@ -118,7 +118,7 @@ test('the window does not say how the password is derived', async ({ page }) => 
 
   const window = page.getByRole('dialog', { name: en.auth.devLoginTitle });
   await expect(window).toBeVisible();
-  await expect(window).not.toContainText(/grgapspl|first two characters/i);
+  await expect(window).not.toContainText(/adwaexco|first two characters/i);
 });
 
 test('signing in through the window shows the person in the header', async ({ page, request }) => {
