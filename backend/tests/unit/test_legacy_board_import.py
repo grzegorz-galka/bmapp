@@ -51,7 +51,7 @@ FIXED = Kpi(
 @pytest.mark.parametrize(
     ("name", "email"),
     [
-        ("Grzegorz Gałka", "grzegorz.galka@pse.pl"),
+        ("Adam Wałek", "adam.walek@pse.pl"),
         ("Magdalena Dudzińska", "magdalena.dudzinska@pse.pl"),
         ("Urszula Małkińska", "urszula.malkinska@pse.pl"),
         ("Zofia Łęcka", "zofia.lecka@pse.pl"),

@@ -16,7 +16,7 @@ from app.core.config import Mode, Settings
 from app.core.exceptions import ExpiredTokenError, MissingTokenError, UnauthenticatedError
 from app.core.security import DEV_ISSUER, token_from_header, verify_token
 
-ISSUER = "https://identity.intra.pse.pl"
+ISSUER = "https://idp.example.com"
 AUDIENCE = "bmapp"
 
 _PRIVATE_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)

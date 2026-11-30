@@ -85,13 +85,11 @@ def test_stored_names_give_the_initials(
     client: TestClient, client_as: ClientAs, session: Session
 ) -> None:
     """The summary names the viewer by their stored name, on a team or on none."""
-    on_a_team = "grzegorz.galka@pse.pl"
+    on_a_team = "adam.walek@example.com"
     on_none = "ewa.nowak@pse.pl"
     team = team_with(client, "Platform", on_a_team, on_none)
     session.execute(
-        sa.update(Employee)
-        .where(Employee.email == on_a_team)
-        .values(name="Grzegorz", surname="Gałka")
+        sa.update(Employee).where(Employee.email == on_a_team).values(name="Adam", surname="Wałek")
     )
     session.execute(sa.update(Employee).where(Employee.email == on_none).values(name="Ewa"))
     session.commit()
@@ -101,7 +99,7 @@ def test_stored_names_give_the_initials(
     named = client_as(on_a_team).get("/dashboard").json()["current_user"]
     teamless = client_as(on_none).get("/dashboard").json()
 
-    assert (named["display_name"], named["initials"]) == ("Grzegorz Gałka", "GG")
+    assert (named["display_name"], named["initials"]) == ("Adam Wałek", "AW")
     assert teamless["teams"] == []
     assert (teamless["current_user"]["display_name"], teamless["current_user"]["initials"]) == (
         "Ewa",

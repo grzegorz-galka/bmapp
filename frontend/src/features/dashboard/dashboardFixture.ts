@@ -104,7 +104,7 @@ export const LATER_TEAMS: DashboardTeam[] = [
 
 export function dashboardSummary(overrides: Partial<DashboardSummary> = {}): DashboardSummary {
   return {
-    current_user: { email: 'g.galka@pse.pl', display_name: 'Grzegorz Gałka', initials: 'GG' },
+    current_user: { email: 'a.walek@example.com', display_name: 'Adam Wałek', initials: 'AW' },
     declarations: {
       mission: {
         en: 'We are here to change the energy sector for the better',

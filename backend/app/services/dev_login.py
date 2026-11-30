@@ -53,7 +53,7 @@ _SCRYPT_MAXMEM = 64 * 1024 * 1024
 def dev_password(email: str) -> str:
     """The first two characters of each run of letters and digits, in order.
 
-    `grzegorz.galka@pse.pl` gives `grgapspl`; a one-character run gives its one
+    `adam.walek@example.com` gives `adwaexco`; a one-character run gives its one
     character. Expects the email already normalised (trimmed, lower-cased), as
     the request schema leaves it.
     """

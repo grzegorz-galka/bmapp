@@ -254,7 +254,7 @@ def read_definitions(html: str) -> Definitions:
 
 
 def email_of(name: str) -> str:
-    """`Grzegorz Gałka` -> `grzegorz.galka@pse.pl`: lower case, ASCII, dotted."""
+    """`Adam Wałek` -> `adam.walek@pse.pl`: lower case, ASCII, dotted."""
     # NFKD splits accented letters but has no decomposition for ł.
     folded = unicodedata.normalize("NFKD", name.replace("ł", "l").replace("Ł", "L"))
     ascii_only = "".join(c for c in folded if not unicodedata.combining(c))

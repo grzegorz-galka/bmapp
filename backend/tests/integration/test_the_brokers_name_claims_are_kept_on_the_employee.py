@@ -22,7 +22,7 @@ from app.core.security import DEV_ISSUER, _dev_secret, verify_token
 from app.models import Employee
 from tests.integration.teams_api import register
 
-ISSUER = "https://identity.intra.pse.pl"
+ISSUER = "https://idp.example.com"
 AUDIENCE = "bmapp"
 
 _PRIVATE_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -77,48 +77,48 @@ def _employee(session: Session, email: str) -> Employee:
 def test_name_claims_are_stored(
     client: TestClient, broker_client: BrokerClient, session: Session
 ) -> None:
-    register(client, leader="grzegorz.galka@pse.pl")
+    register(client, leader="adam.walek@example.com")
 
-    response = broker_client(
-        "grzegorz.galka@pse.pl", given_name="Grzegorz", family_name="Gałka"
-    ).get("/auth/me")
+    response = broker_client("adam.walek@example.com", given_name="Adam", family_name="Wałek").get(
+        "/auth/me"
+    )
 
     assert response.status_code == 200
-    assert response.json()["display_name"] == "Grzegorz Gałka"
-    assert response.json()["initials"] == "GG"
-    employee = _employee(session, "grzegorz.galka@pse.pl")
-    assert (employee.name, employee.surname) == ("Grzegorz", "Gałka")
+    assert response.json()["display_name"] == "Adam Wałek"
+    assert response.json()["initials"] == "AW"
+    employee = _employee(session, "adam.walek@example.com")
+    assert (employee.name, employee.surname) == ("Adam", "Wałek")
 
 
 @pytest.mark.parametrize("claims", [{}, {"given_name": "", "family_name": "   "}])
 def test_a_token_without_name_claims_changes_nothing(
     client: TestClient, broker_client: BrokerClient, session: Session, claims: dict[str, str]
 ) -> None:
-    register(client, leader="grzegorz.galka@pse.pl")
-    employee = _employee(session, "grzegorz.galka@pse.pl")
-    employee.name, employee.surname = "Grzegorz", "Gałka"
+    register(client, leader="adam.walek@example.com")
+    employee = _employee(session, "adam.walek@example.com")
+    employee.name, employee.surname = "Adam", "Wałek"
     session.flush()
 
-    response = broker_client("grzegorz.galka@pse.pl", **claims).get("/auth/me")
+    response = broker_client("adam.walek@example.com", **claims).get("/auth/me")
 
     assert response.status_code == 200
-    assert response.json()["display_name"] == "Grzegorz Gałka"
-    employee = _employee(session, "grzegorz.galka@pse.pl")
-    assert (employee.name, employee.surname) == ("Grzegorz", "Gałka")
+    assert response.json()["display_name"] == "Adam Wałek"
+    employee = _employee(session, "adam.walek@example.com")
+    assert (employee.name, employee.surname) == ("Adam", "Wałek")
 
 
 def test_only_the_claim_that_is_present_is_stored(
     client: TestClient, broker_client: BrokerClient, session: Session
 ) -> None:
-    register(client, leader="grzegorz.galka@pse.pl")
-    employee = _employee(session, "grzegorz.galka@pse.pl")
-    employee.name, employee.surname = "Grzegorz", "Galka"
+    register(client, leader="adam.walek@example.com")
+    employee = _employee(session, "adam.walek@example.com")
+    employee.name, employee.surname = "Adam", "Walek"
     session.flush()
 
-    broker_client("grzegorz.galka@pse.pl", family_name="Gałka").get("/auth/me")
+    broker_client("adam.walek@example.com", family_name="Wałek").get("/auth/me")
 
-    employee = _employee(session, "grzegorz.galka@pse.pl")
-    assert (employee.name, employee.surname) == ("Grzegorz", "Gałka")
+    employee = _employee(session, "adam.walek@example.com")
+    assert (employee.name, employee.surname) == ("Adam", "Wałek")
 
 
 def test_a_person_who_is_not_an_employee_is_not_recorded(
@@ -151,9 +151,9 @@ def test_name_claims_are_read_only_in_broker_mode() -> None:
             "aud": get_settings().audience,
             "iat": now,
             "exp": now + timedelta(minutes=5),
-            "email": "grzegorz.galka@pse.pl",
-            "given_name": "Grzegorz",
-            "family_name": "Gałka",
+            "email": "adam.walek@example.com",
+            "given_name": "Adam",
+            "family_name": "Wałek",
         },
         _dev_secret(),
         algorithm="HS256",
@@ -168,10 +168,10 @@ def test_the_dashboard_names_a_viewer_with_no_record_from_the_claims(
     broker_client: BrokerClient,
 ) -> None:
     """The summary and `/auth/me` name the same caller the same way."""
-    caller = broker_client("g.galka@pse.pl", given_name="Grzegorz", family_name="Gałka")
+    caller = broker_client("a.walek@example.com", given_name="Adam", family_name="Wałek")
 
     summary = caller.get("/dashboard").json()["current_user"]
     me = caller.get("/auth/me").json()
 
-    assert summary["display_name"] == me["display_name"] == "Grzegorz Gałka"
-    assert summary["initials"] == me["initials"] == "GG"
+    assert summary["display_name"] == me["display_name"] == "Adam Wałek"
+    assert summary["initials"] == me["initials"] == "AW"

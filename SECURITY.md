@@ -1,70 +1,38 @@
-# Target authentication mechanism
-BM App app in target environment will use a **federated authentication chain** — two separate OIDC/OAuth2 hops. Here's what's happening:
+# Security concept
 
-## The Architecture: Federated Identity (Two-Hop Auth)
+The agreed security concept for BMAPP: how people are authenticated, how the API
+trusts a token, the development mode that stands in for the identity broker, and
+who may do what. Hostnames, client registrations and other environment details
+are deliberately left out; they come from configuration (see `.env.example`).
 
-```
-Browser → bmapp.inno.pse.pl → identity.intra.pse.pl → idpi.pse.pl (ADFS)
-   (BM App)         (identity broker/gateway)      (actual AD auth)
-```
+# Authentication
 
----
+## Federated identity: two OIDC hops
 
-## Hop 1 — BM App App → Identity Broker
-
-**URL:** `https://identity.intra.pse.pl/connect/authorize/callback`
-
-| Parameter       | Value                                                      | Meaning                                                       |
-| --------------- | ---------------------------------------------------------- | ------------------------------------------------------------- |
-| `client_id`     | `bmapp`                                             | App name                                                      |
-| `response_type` | `code id_token`                                            | **Hybrid Flow** (both auth code + id token returned together) |
-| `response_mode` | `form_post`                                                | Tokens sent via HTTP POST, not in URL fragment                |
-| `scope`         | `openid email profile offline_access bmapp`         | Requests refresh token (`offline_access`) + custom scope      |
-| `redirect_uri`  | `https://intra.pse.pl/`                                    | Where to return after login                                   |
-| `x-client-SKU`  | `ID_NET472`                                                | Microsoft's .NET 4.7.2 OIDC middleware                        |
-
-**Server:** `identity.intra.pse.pl` — this is almost certainly **[IdentityServer4/Duende IdentityServer](https://duendesoftware.com/)**, a popular .NET identity broker. The `/connect/authorize` path is its signature endpoint.
-
----
-
-## Hop 2 — Identity Broker → ADFS (the real AD authentication)
-
-**URL:** `https://idpi.pse.pl/adfs/oauth2/authorize/`
-
-|Parameter|Value|Meaning|
-|---|---|---|
-|`client_id`|`8464de9d-74f8-491a-8392-5096eef624da`|IdentityServer registered as a client in ADFS|
-|`redirect_uri`|`https://identity.intra.pse.pl/signin-adfs`|Callback back to the identity broker|
-|`response_type`|`code id_token`|Hybrid Flow again|
-|`response_mode`|`form_post`|Same as above|
-|`scope`|`openid profile`|Basic claims only — ADFS just authenticates the user|
-|`x-client-SKU`|`ID_NET8_0`|Microsoft's .NET 8 OIDC middleware|
-
-**Server:** `idpi.pse.pl/adfs/` — this is **Microsoft ADFS (Active Directory Federation Services)**. The `/adfs/oauth2/` path is the definitive ADFS signature.
-
----
-
-## Summary
-
-| Layer             | Server                          | Software                                | Role                                        |
-| ----------------- | ------------------------------- | --------------------------------------- | ------------------------------------------- |
-| Identity Broker   | `identity.intra.pse.pl`         | **Duende/IdentityServer4** (.NET 4.7.2) | Federates identities, issues tokens to apps |
-| Corporate AD Auth | `idpi.pse.pl`                   | **Microsoft ADFS** (.NET 8)             | Actual Windows AD authentication            |
-| BM App App  | `bmapp.pse-innowacje.pl` | Java                                    | Consumes tokens from IdentityServer         |
-
-## What This Means for Configuring Your New App
-
-You should integrate with **IdentityServer** (`identity.intra.pse.pl`), **not** directly with ADFS. Check its discovery document:
+In a deployed environment BMAPP signs people in through a **federated chain** of
+two OpenID Connect / OAuth2 hops:
 
 ```
-https://identity.intra.pse.pl/.well-known/openid-configuration
+Browser --> BMAPP (SPA) --> corporate identity broker --> ADFS
+                            (issues BMAPP's tokens)       (authenticates against Active Directory)
 ```
 
-You'll need your IT/identity team to:
+BMAPP integrates with the **identity broker only**, never with ADFS directly.
+The broker federates the organization's Active Directory through ADFS and issues
+the tokens BMAPP consumes. Its issuer is configured as `BMAPP_OIDC_ISSUER` for the
+backend and `VITE_OIDC_AUTHORITY` for the frontend; everything else (endpoints,
+signing keys) is read from its `/.well-known/openid-configuration` discovery
+document.
 
-1. Register your new app as a **public client** in IdentityServer with a `client_id` of your choice, with **PKCE required**
-2. Add your app's callback URL as an allowed `redirect_uri`
-3. Grant the scopes you need (`openid email profile` at minimum)
+## Registering BMAPP with the broker
+
+The identity team registers BMAPP as:
+
+1. A **public client** with a `client_id` of its own (`bmapp` by default), with
+   **PKCE required**.
+2. BMAPP's callback URL as an allowed `redirect_uri`.
+3. The scopes `openid email profile` at minimum, plus `offline_access` for silent
+   renewal.
 
 **No `client_secret`.** BMAPP's frontend is a single-page application, so it is a
 public client: any secret issued to it would ship inside the JavaScript bundle and
@@ -72,7 +40,8 @@ would not be a secret. PKCE replaces it. A secret would only come into play if t
 token exchange moved to a backend-for-frontend, which is a different design and is
 not what is specified here.
 
-The flow to implement in your app is **Authorization Code Flow with PKCE** (recommended for SPAs over the hybrid flow used in the existing app).
+The flow is **Authorization Code Flow with PKCE**, the one recommended for SPAs,
+rather than the hybrid flow some older applications use.
 
 ---
 
@@ -80,13 +49,13 @@ The flow to implement in your app is **Authorization Code Flow with PKCE** (reco
 
 The React SPA handles authentication directly via **Authorization Code Flow with PKCE**:
 
-1. User clicks "Login" → SPA redirects browser to IdentityServer's `/connect/authorize` endpoint with a PKCE `code_challenge`
-2. User authenticates via IdentityServer → ADFS chain
-3. IdentityServer redirects back to the SPA's callback URL with an authorization `code`
+1. User clicks "Login" → SPA redirects the browser to the broker's authorization endpoint with a PKCE `code_challenge`
+2. User authenticates via the broker → ADFS chain
+3. The broker redirects back to the SPA's callback URL with an authorization `code`
 4. SPA exchanges the `code` + `code_verifier` for an **access token** and **refresh token**
-5. SPA stores tokens **in memory** (not localStorage — to mitigate XSS risks)
+5. SPA keeps tokens and the PKCE verifier **in memory** only (never in localStorage or sessionStorage — to mitigate XSS risks)
 6. Every API request includes the `Authorization: Bearer <access_token>` header
-7. When the access token expires, the SPA uses the refresh token (`offline_access` scope) to obtain a new one silently
+7. Before the access token expires, the SPA renews it silently (`offline_access` scope)
 
 ---
 
@@ -94,8 +63,8 @@ The React SPA handles authentication directly via **Authorization Code Flow with
 
 The backend acts as a **stateless OAuth2 Resource Server**:
 
-- Validates incoming JWT access tokens on every request
-- Retrieves IdentityServer's signing keys via the JWKS endpoint (discovered from `/.well-known/openid-configuration`)
+- Validates the JWT access token on every request: signature, issuer, audience and expiry
+- Retrieves the broker's signing keys via the JWKS endpoint (discovered from `/.well-known/openid-configuration`)
 - No server-side sessions — authentication state lives entirely in the token
 - Rejects requests with missing, expired, or invalid tokens with HTTP 401
 
@@ -103,9 +72,9 @@ The backend acts as a **stateless OAuth2 Resource Server**:
 
 # User Identity Mapping
 
-- The `email` claim from the OIDC access token is used to look up the `Employee` record by its `email` column
-- If no matching Employee record exists, access is denied (HTTP 403) — there is no auto-provisioning of users
-- The matched Employee becomes the "current user" for authorization decisions
+- The token's `email` claim, lower-cased and trimmed, is the identity BMAPP keys on; it is matched against the `email` column of `employees`
+- A person whose email matches no Employee record is still authenticated and may read (see [Reading is not gated on an Employee record](#reading-is-not-gated-on-an-employee-record)); writing needs a record, and signing in never creates one
+- The broker's `given_name` and `family_name` claims fill a recorded Employee's name and surname
 
 ---
 
@@ -118,7 +87,7 @@ For local development and testing, a `dev` mode replaces OIDC with a simple logi
   `auth.employee_unknown`. Signing in never creates an Employee record.
 - **First sign-in:** until a person has chosen a password, their password is the
   one derived from the email: the first two characters of each run of letters
-  and digits, in order (`grzegorz.galka@pse.pl` → `grgapspl`). It is **not a
+  and digits, in order (`adam.walek@example.com` → `adwaexco`). It is **not a
   secret**, and so it issues **no token**: `dev-login` answers it with
   `password_change_required` and a proposed name and surname, and the login
   window asks for a password of the person's own (at least 8 characters, not the
@@ -145,13 +114,13 @@ For local development and testing, a `dev` mode replaces OIDC with a simple logi
   broker), so a token minted here is refused by a deployed server on its
   algorithm before its key is ever consulted.
 
-The returned JWT has the same structure as a real IdentityServer token (contains `email` claim), so the rest of the backend authorization logic works identically.
+The returned JWT has the same structure as a real broker token (contains `email` claim), so the rest of the backend authorization logic works identically.
 
 ## The one exception: the Railway demo
 
 Dev mode is not deployed - with **one sanctioned exception**: a public
 demonstration instance on [Railway](https://railway.com), run in dev mode
-because the identity broker (`identity.intra.pse.pl`) is reachable only from the
+because the corporate identity broker is reachable only from the
 internal network and so cannot sign anyone in from a public cloud.
 
 What that instance is, and what it therefore must never become:
@@ -239,8 +208,13 @@ of the team records it, and only their own.
 | Remove a member who is a deputy             | `DELETE /teams/{team_id}/members/{employee_id}` | admin, or that team's leader |
 | Appoint a leader deputy                     | `PUT /teams/{team_id}/deputies/{employee_id}`   | admin, or that team's leader |
 | Revoke a leader deputy                      | `DELETE /teams/{team_id}/deputies/{employee_id}` | admin, or that team's leader |
-| Configure the board and its schedule        | *not yet built*                                 | admin, or that team's leader or a deputy |
-| Record metric values, problems, tasks       | *not yet built*                                 | admin, or a member of that team |
+| Configure the board: schedule, metrics, thresholds, groups and layout | `PUT /teams/{team_id}/schedule`, `/teams/{team_id}/metrics…`, `/teams/{team_id}/metric-groups…`, `PUT /teams/{team_id}/metric-layout` | admin, or that team's leader or a deputy |
+| Manage projects and products                | `/teams/{team_id}/projects…`, `/teams/{team_id}/products…` | admin, or that team's leader or a deputy |
+| Define metric types                         | `/metric-types…`                                | admin                        |
+| Open, move, host and delete meetings        | `/teams/{team_id}/meetings…`                    | admin, or a member of that team |
+| Record metric values at an open meeting     | `PUT /teams/{team_id}/meetings/{meeting_id}/values/{metric_id}` | admin, or a member of that team |
+| Correct a frozen metric value, with a reason | `PUT /teams/{team_id}/meetings/{meeting_id}/values/{metric_id}` | admin                        |
+| Raise and change problems and tasks         | `/teams/{team_id}/problems…`, `/teams/{team_id}/tasks…` | admin, or a member of that team |
 | Read a meeting's individual pulse answers   | `GET /teams/{team_id}/meetings/{meeting_id}/pulse` | admin, or a member of that team; anyone else gets the aggregates only |
 | Answer the pulse check (one's own answer)   | `PUT /teams/{team_id}/meetings/{meeting_id}/pulse/me` | a member of that team - not an admin who is not one |
 
@@ -271,7 +245,7 @@ The admin list is the only authorization configuration, and it is an environment
 variable like every other setting:
 
 ```
-BMAPP_ADMIN_EMAILS=admin@pse.pl,jane.doe@pse.pl
+BMAPP_ADMIN_EMAILS=admin@example.com,jane.doe@example.com
 ```
 
 Emails are compared lower-cased and trimmed, the same normalisation employee
@@ -285,7 +259,7 @@ a decision about whether it is committed.
 
 **The audience value.** Issuer, audience, signature and expiry are all validated,
 and a token naming another audience is refused — that is what stops a token issued
-to another client of the same IdentityServer being replayed here. What is still
+to another client of the same broker being replayed here. What is still
 open is the *value* to expect, which depends on how IT registers the client:
 brokers differ on whether an API's audience is the client id, a named API
 resource, or the custom scope. `BMAPP_OIDC_AUDIENCE` sets it, and defaults to the

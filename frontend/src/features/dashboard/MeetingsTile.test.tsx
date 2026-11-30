@@ -370,7 +370,7 @@ describe("The viewer's own meetings to host are marked", () => {
   it('The host sees their meeting marked', async () => {
     // Compared regardless of case, as the server lower-cases emails.
     await renderTile(
-      [{ ...NEXT_WEEKS_MEETING, host: VIEWER, host_display_name: 'Grzegorz Gałka' }],
+      [{ ...NEXT_WEEKS_MEETING, host: VIEWER, host_display_name: 'Adam Wałek' }],
       'en',
       VIEWER.toUpperCase(),
     );
@@ -378,7 +378,7 @@ describe("The viewer's own meetings to host are marked", () => {
     const row = rowOf('Platform Core', /24 Sep/);
     expect(row).toHaveTextContent(en.meetingsTile.youHost);
     expect(row).not.toHaveTextContent(VIEWER);
-    expect(row).not.toHaveTextContent('Grzegorz Gałka');
+    expect(row).not.toHaveTextContent('Adam Wałek');
   });
 
   it("Another member's meeting is not marked", async () => {

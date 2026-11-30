@@ -26,12 +26,14 @@ describe('useDashboardSummary', () => {
 
   it('hands back the summary once it arrives', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify({ current_user: { email: 'g.galka@pse.pl' } }), { status: 200 }),
+      new Response(JSON.stringify({ current_user: { email: 'a.walek@example.com' } }), {
+        status: 200,
+      }),
     );
 
     await renderWithLanguage(<Probe />, 'en');
 
-    expect(await screen.findByText('g.galka@pse.pl')).toBeInTheDocument();
+    expect(await screen.findByText('a.walek@example.com')).toBeInTheDocument();
   });
 
   it('reports a failure when the request fails', async () => {

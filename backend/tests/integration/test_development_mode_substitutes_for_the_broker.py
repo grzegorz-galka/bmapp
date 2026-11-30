@@ -112,7 +112,7 @@ def test_the_local_login_takes_an_email_and_a_password(anonymous_client: TestCli
 
 @pytest.mark.parametrize(
     ("email", "password"),
-    [("grzegorz.galka@pse.pl", "grgapspl"), ("admin@company.com", "adcoco")],
+    [("adam.walek@example.com", "adwaexco"), ("admin@company.com", "adcoco")],
 )
 def test_dots_and_the_at_sign_split_the_email(
     client: TestClient, anonymous_client: TestClient, email: str, password: str
@@ -136,23 +136,23 @@ def test_a_run_of_separators_counts_once(client: TestClient, anonymous_client: T
 def test_the_password_follows_the_normalised_email(
     client: TestClient, anonymous_client: TestClient
 ) -> None:
-    _record_employee(client, "grzegorz.galka@pse.pl")
+    _record_employee(client, "adam.walek@example.com")
 
-    _asks_for_a_new_password(*_sign_in(anonymous_client, "  Grzegorz.Galka@PSE.pl ", "grgapspl"))
+    _asks_for_a_new_password(*_sign_in(anonymous_client, "  Adam.Walek@EXAMPLE.com ", "adwaexco"))
 
     # Accepted for the normalised email: setting the password through it works.
-    status, body = _set_password(anonymous_client, "  Grzegorz.Galka@PSE.pl ", "grgapspl")
+    status, body = _set_password(anonymous_client, "  Adam.Walek@EXAMPLE.com ", "adwaexco")
     assert status == 200
-    assert _who(anonymous_client, body["access_token"])["email"] == "grzegorz.galka@pse.pl"
+    assert _who(anonymous_client, body["access_token"])["email"] == "adam.walek@example.com"
 
 
-@pytest.mark.parametrize("password", ["", "grgapsp", "grgapsplx", "GRGAPSPL", "wrong"])
+@pytest.mark.parametrize("password", ["", "adwaexc", "adwaexcox", "ADWAEXCO", "wrong"])
 def test_a_wrong_password_is_refused(
     client: TestClient, anonymous_client: TestClient, password: str
 ) -> None:
-    _record_employee(client, "grzegorz.galka@pse.pl")
+    _record_employee(client, "adam.walek@example.com")
 
-    status, body = _sign_in(anonymous_client, "grzegorz.galka@pse.pl", password)
+    status, body = _sign_in(anonymous_client, "adam.walek@example.com", password)
 
     assert status == 401
     assert "access_token" not in body
@@ -163,9 +163,9 @@ def test_a_wrong_password_is_refused(
 def test_the_one_letter_password_of_the_earlier_rule_is_refused(
     client: TestClient, anonymous_client: TestClient
 ) -> None:
-    _record_employee(client, "grzegorz.galka@pse.pl")
+    _record_employee(client, "adam.walek@example.com")
 
-    status, body = _sign_in(anonymous_client, "grzegorz.galka@pse.pl", "ggpp")
+    status, body = _sign_in(anonymous_client, "adam.walek@example.com", "ggpp")
 
     assert status == 401
     assert body["errors"][0]["code"] == "auth.password_incorrect"
@@ -231,13 +231,13 @@ def test_a_stored_name_is_proposed_over_the_email(
     client: TestClient, anonymous_client: TestClient, session: Session
 ) -> None:
     """A missing part is proposed empty, so only "no record" hides the fields."""
-    _record_employee(client, "grzegorz.galka@pse.pl")
-    _employee(session, "grzegorz.galka@pse.pl").name = "Grzegorz"
+    _record_employee(client, "adam.walek@example.com")
+    _employee(session, "adam.walek@example.com").name = "Adam"
     session.flush()
 
-    _, body = _sign_in(anonymous_client, "grzegorz.galka@pse.pl", "grgapspl")
+    _, body = _sign_in(anonymous_client, "adam.walek@example.com", "adwaexco")
 
-    assert body == {"password_change_required": True, "name": "Grzegorz", "surname": ""}
+    assert body == {"password_change_required": True, "name": "Adam", "surname": ""}
 
 
 def test_setting_the_password_signs_the_person_in(
@@ -336,14 +336,14 @@ def test_a_short_password_is_refused(
 def test_keeping_the_derived_password_is_refused(
     client: TestClient, anonymous_client: TestClient, session: Session
 ) -> None:
-    _record_employee(client, "grzegorz.galka@pse.pl")
+    _record_employee(client, "adam.walek@example.com")
 
-    status, body = _set_password(anonymous_client, "grzegorz.galka@pse.pl", "grgapspl", "grgapspl")
+    status, body = _set_password(anonymous_client, "adam.walek@example.com", "adwaexco", "adwaexco")
 
     assert status == 422
     assert body["errors"][0]["code"] == "dev_password.unchanged"
     assert body["errors"][0]["field"] == "new_password"
-    assert _credential(session, "grzegorz.galka@pse.pl") is None
+    assert _credential(session, "adam.walek@example.com") is None
 
 
 def test_an_overlong_name_is_refused(
@@ -365,10 +365,10 @@ def test_an_overlong_name_is_refused(
 def test_the_derived_password_no_longer_signs_in(
     client: TestClient, anonymous_client: TestClient
 ) -> None:
-    _record_employee(client, "grzegorz.galka@pse.pl")
-    _set_password(anonymous_client, "grzegorz.galka@pse.pl", "grgapspl")
+    _record_employee(client, "adam.walek@example.com")
+    _set_password(anonymous_client, "adam.walek@example.com", "adwaexco")
 
-    status, body = _sign_in(anonymous_client, "grzegorz.galka@pse.pl", "grgapspl")
+    status, body = _sign_in(anonymous_client, "adam.walek@example.com", "adwaexco")
 
     assert status == 401
     assert "access_token" not in body
@@ -377,70 +377,70 @@ def test_the_derived_password_no_longer_signs_in(
 
 
 def test_the_chosen_password_signs_in(client: TestClient, anonymous_client: TestClient) -> None:
-    _record_employee(client, "grzegorz.galka@pse.pl")
-    _set_password(anonymous_client, "grzegorz.galka@pse.pl", "grgapspl")
+    _record_employee(client, "adam.walek@example.com")
+    _set_password(anonymous_client, "adam.walek@example.com", "adwaexco")
 
-    status, body = _sign_in(anonymous_client, "grzegorz.galka@pse.pl", CHOSEN)
+    status, body = _sign_in(anonymous_client, "adam.walek@example.com", CHOSEN)
 
     assert status == 200
     assert "password_change_required" not in body
-    assert _who(anonymous_client, body["access_token"])["email"] == "grzegorz.galka@pse.pl"
+    assert _who(anonymous_client, body["access_token"])["email"] == "adam.walek@example.com"
 
 
 def test_a_chosen_password_can_be_changed_again(
     client: TestClient, anonymous_client: TestClient
 ) -> None:
     """The endpoint takes the chosen password as the current one too."""
-    _record_employee(client, "grzegorz.galka@pse.pl")
-    _set_password(anonymous_client, "grzegorz.galka@pse.pl", "grgapspl")
+    _record_employee(client, "adam.walek@example.com")
+    _set_password(anonymous_client, "adam.walek@example.com", "adwaexco")
 
-    status, _ = _set_password(anonymous_client, "grzegorz.galka@pse.pl", CHOSEN, "czerwony-las")
+    status, _ = _set_password(anonymous_client, "adam.walek@example.com", CHOSEN, "czerwony-las")
 
     assert status == 200
-    assert _sign_in(anonymous_client, "grzegorz.galka@pse.pl", CHOSEN)[0] == 401
-    assert _sign_in(anonymous_client, "grzegorz.galka@pse.pl", "czerwony-las")[0] == 200
+    assert _sign_in(anonymous_client, "adam.walek@example.com", CHOSEN)[0] == 401
+    assert _sign_in(anonymous_client, "adam.walek@example.com", "czerwony-las")[0] == 200
 
 
 def test_removing_the_stored_password_restores_the_derived_one(
     client: TestClient, anonymous_client: TestClient, session: Session
 ) -> None:
-    _record_employee(client, "grzegorz.galka@pse.pl")
-    _set_password(anonymous_client, "grzegorz.galka@pse.pl", "grgapspl")
-    credential = _credential(session, "grzegorz.galka@pse.pl")
+    _record_employee(client, "adam.walek@example.com")
+    _set_password(anonymous_client, "adam.walek@example.com", "adwaexco")
+    credential = _credential(session, "adam.walek@example.com")
     assert credential is not None
     session.delete(credential)
     session.flush()
 
-    _asks_for_a_new_password(*_sign_in(anonymous_client, "grzegorz.galka@pse.pl", "grgapspl"))
+    _asks_for_a_new_password(*_sign_in(anonymous_client, "adam.walek@example.com", "adwaexco"))
 
 
 def test_a_sign_in_is_logged_without_the_password(
     client: TestClient, anonymous_client: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:
-    _record_employee(client, "grzegorz.galka@pse.pl")
+    _record_employee(client, "adam.walek@example.com")
     with caplog.at_level(logging.INFO):
-        _sign_in(anonymous_client, "grzegorz.galka@pse.pl", "grgapspl")
-        _sign_in(anonymous_client, "grzegorz.galka@pse.pl", "secret-guess")
+        _sign_in(anonymous_client, "adam.walek@example.com", "adwaexco")
+        _sign_in(anonymous_client, "adam.walek@example.com", "secret-guess")
         _sign_in(anonymous_client, "nobody@pse.pl", "nopspl")
-        _set_password(anonymous_client, "grzegorz.galka@pse.pl", "grgapspl", "kot")
+        _set_password(anonymous_client, "adam.walek@example.com", "adwaexco", "kot")
         _set_password(
             anonymous_client,
-            "grzegorz.galka@pse.pl",
-            "grgapspl",
+            "adam.walek@example.com",
+            "adwaexco",
             CHOSEN,
-            name="Grzegorz",
-            surname="Gałka",
+            name="Adam",
+            surname="Wałek",
         )
-        _sign_in(anonymous_client, "grzegorz.galka@pse.pl", CHOSEN)
+        _sign_in(anonymous_client, "adam.walek@example.com", CHOSEN)
 
     messages = [r.getMessage() for r in caplog.records if r.name.startswith("app.")]
-    assert "Development sign-in by grzegorz.galka@pse.pl needs a new password" in messages
-    assert "Development sign-in refused for grzegorz.galka@pse.pl: password incorrect" in messages
+    assert "Development sign-in by adam.walek@example.com needs a new password" in messages
+    assert "Development sign-in refused for adam.walek@example.com: password incorrect" in messages
     assert "Development sign-in refused for nobody@pse.pl: employee unknown" in messages
-    assert "Development password change refused for grzegorz.galka@pse.pl: too short" in messages
-    assert "Development password set for grzegorz.galka@pse.pl" in messages
-    assert "Development sign-in by grzegorz.galka@pse.pl" in messages
-    secrets = ("grgapspl", "secret-guess", "nopspl", "kot", CHOSEN, "Grzegorz", "Gałka")
+    assert "Development password change refused for adam.walek@example.com: too short" in messages
+    assert "Development password set for adam.walek@example.com" in messages
+    assert "Development sign-in by adam.walek@example.com" in messages
+    secrets = ("adwaexco", "secret-guess", "nopspl", "kot", CHOSEN, "Adam", "Wałek")
     assert not any(secret in m for m in messages for secret in secrets)
 
 
@@ -485,7 +485,7 @@ def test_a_development_token_is_refused_by_a_broker_backed_system() -> None:
     """The guarantee: a broker-mode server cannot be made to accept a dev token."""
     token = issue_dev_token("jan.kowalski@pse.pl")
     broker = Settings(
-        mode=Mode.BROKER, oidc_issuer="https://identity.intra.pse.pl", oidc_client_id="bmapp"
+        mode=Mode.BROKER, oidc_issuer="https://idp.example.com", oidc_client_id="bmapp"
     )
     with pytest.raises(UnauthenticatedError) as refusal:
         verify_token(token, broker)

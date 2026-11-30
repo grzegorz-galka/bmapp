@@ -417,9 +417,9 @@ the name and the rest, joined by spaces, the surname.
 
 #### Scenario: Stored values win over the email
 
-- **WHEN** the display name of `grzegorz.galka@pse.pl` is needed and the name "Grzegorz"
-  and the surname "Gałka" are stored
-- **THEN** it is "Grzegorz Gałka"
+- **WHEN** the display name of `adam.walek@example.com` is needed and the name "Adam"
+  and the surname "Wałek" are stored
+- **THEN** it is "Adam Wałek"
 
 #### Scenario: Only a surname is stored
 
@@ -444,9 +444,9 @@ SHALL stay an ordering by email.
 
 #### Scenario: A responsible member carries a stored name
 
-- **WHEN** a problem whose responsible member has the name "Grzegorz" and the surname
-  "Gałka" stored is read
-- **THEN** its responsible member carries the display name "Grzegorz Gałka"
+- **WHEN** a problem whose responsible member has the name "Adam" and the surname
+  "Wałek" stored is read
+- **THEN** its responsible member carries the display name "Adam Wałek"
 
 ### Requirement: The interface names a person by display name
 

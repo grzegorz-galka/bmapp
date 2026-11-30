@@ -48,10 +48,10 @@ describe('the account control', () => {
 
   it('Stored names give the initials', async () => {
     await renderWithLanguage(<AccountControl />, 'en', {
-      auth: { email: 'grzegorz.galka@pse.pl', displayName: 'Grzegorz Gałka', initials: 'GG' },
+      auth: { email: 'adam.walek@example.com', displayName: 'Adam Wałek', initials: 'AW' },
     });
 
-    expect(account('Grzegorz Gałka')).toHaveTextContent('GGGrzegorz Gałka');
+    expect(account('Adam Wałek')).toHaveTextContent('AWAdam Wałek');
   });
 
   it('signs out from its menu', async () => {

@@ -17,8 +17,8 @@ import { useAuth } from './AuthProvider';
 import { DEV_EMAIL_KEY, DevAuthProvider } from './DevAuthProvider';
 import { stubDialog } from './dialogStub';
 
-const EMAIL = 'grzegorz.galka@pse.pl';
-const PASSWORD = 'grgapspl';
+const EMAIL = 'adam.walek@example.com';
+const PASSWORD = 'adwaexco';
 // A second account, not yet signed in to: its derived password asks for a new one.
 const NEW_EMAIL = 'jan.kowalski@example.com';
 const DERIVED = 'jakoexco';
@@ -226,7 +226,7 @@ describe('DevAuthProvider', () => {
     fakeBackend();
     await renderSession();
 
-    await signInThroughTheWindow('  Grzegorz.Galka@PSE.pl ');
+    await signInThroughTheWindow('  Adam.Walek@EXAMPLE.com ');
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('signedIn'));
 
     expect({ ...window.localStorage }).toEqual({ [DEV_EMAIL_KEY]: EMAIL });

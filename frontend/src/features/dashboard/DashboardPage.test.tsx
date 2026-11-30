@@ -423,11 +423,11 @@ describe('the identity', () => {
   });
 
   it('Stored names give the initials', async () => {
-    await renderIdentity('grzegorz.galka@pse.pl', 'Grzegorz Gałka', 'GG');
+    await renderIdentity('adam.walek@example.com', 'Adam Wałek', 'AW');
 
-    expect(within(header()).getByText('Grzegorz Gałka')).toBeInTheDocument();
-    expect(within(header()).getByText('GG')).toBeInTheDocument();
-    expect(account('Grzegorz Gałka')).toBeInTheDocument();
+    expect(within(header()).getByText('Adam Wałek')).toBeInTheDocument();
+    expect(within(header()).getByText('AW')).toBeInTheDocument();
+    expect(account('Adam Wałek')).toBeInTheDocument();
   });
 });
 
