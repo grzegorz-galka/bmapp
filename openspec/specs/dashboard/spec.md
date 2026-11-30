@@ -250,7 +250,7 @@ The system SHALL offer, in "My teams' problems and tasks" and for each of the vi
 
 ### Requirement: The items assigned to the viewer
 
-The system SHALL list in that tile the active problems and tasks the viewer is responsible for, on any team, by due date with undated ones last. Each SHALL show its kind, its summary as typed, its team, its PDCA stage, its due date, the metric it concerns, and for a task the problem it came from, when it has them. An overdue item SHALL be marked by more than colour alone. The heading SHALL name the viewer. With no items, a message SHALL say so.
+The system SHALL list in that tile the active problems and tasks the viewer is responsible for, on any team, by due date with undated ones last. Each SHALL show its kind, its summary as typed, its team, its PDCA stage, its due date, the metric it concerns, and for a task the problem it came from, when it has them. An overdue item SHALL be marked by more than colour alone. The heading SHALL name the viewer. With no items, a message SHALL say so. An item's summary SHALL lead to that item's own entry on its team's board, and its stage SHALL be shown but SHALL NOT be changeable from the tile.
 
 #### Scenario: Assigned items are shown in detail
 
@@ -270,7 +270,12 @@ The system SHALL list in that tile the active problems and tasks the viewer is r
 #### Scenario: An assigned item leads to its list
 
 - **WHEN** the viewer chooses an assigned task
-- **THEN** the board of that task's team is displayed with its tasks list in view
+- **THEN** the board of that task's team is displayed with its tasks list and that task's entry in view, the entry marked as the item asked for and focused
+
+#### Scenario: An assigned item's stage is shown, not operated
+
+- **WHEN** the dashboard lists an item assigned to the viewer at the stage `do`
+- **THEN** its stage is named in words beside its PDCA symbol, and the tile offers no control that changes it
 
 #### Scenario: The viewer has no assigned items
 
