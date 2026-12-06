@@ -91,7 +91,7 @@ between boards (replaced by metric types).
 | Frontend | React 19 + TypeScript 6, Vite 8, react-router, TanStack Query, Recharts (pinned), i18next, oidc-client-ts |
 | Tests    | pytest (+ pytest-bdd, httpx), Vitest + Testing Library, Playwright |
 | Tooling  | uv, Ruff, mypy, ESLint + Prettier |
-| Runtime  | Docker Compose, on-premise; Railway for a dev-mode demo only |
+| Runtime  | Docker Compose, on-premise; OpenShift images (`*/Dockerfile.openshift`); Railway for a dev-mode demo only |
 
 Conventions the code alone won't tell you:
 
@@ -116,6 +116,9 @@ Conventions the code alone won't tell you:
 - **Overlays use the platform:** native `popover` and `<dialog>`, never
   hand-rolled outside-click or z-index code. Dialogs reuse
   `components/Modal.tsx`; unit tests use `src/test/popoverStub.ts`.
+- **The OpenShift Dockerfiles name no organization's infrastructure:** base
+  images and package indexes are build arguments with public defaults, private
+  credentials optional BuildKit secrets.
 - **Fonts are self-hosted** (`@fontsource`), never from a CDN: the deployment is
   on-premise.
 - **After changing a frontend dependency** run
@@ -217,6 +220,10 @@ authentication or authorization.
 - Production signs in through the corporate OIDC identity broker (public
   client, PKCE, no secret); the backend validates the JWT and keeps no session.
   The employee's lower-cased email is the identity.
+- Tokens live in the page's memory only. The one thing in `sessionStorage` is
+  the sign-in in progress (`state`, PKCE verifier), which must survive the
+  redirect to the broker. The broker settings are read at page load from
+  `/config.js` (`src/config/runtime.ts`); `VITE_AUTH_MODE` stays build-time.
 - Dev mode (`BMAPP_MODE=dev`, `VITE_AUTH_MODE=dev`) replaces the broker with a
   login window issuing a token of the same shape. It must never coexist with
   `BMAPP_OIDC_ISSUER`. The only deployment in dev mode is the Railway demo:

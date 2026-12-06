@@ -172,7 +172,8 @@ export function DevAuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<AuthState>(
-    () => ({ status, email, signIn, signOut }),
+    // Always configured: development sign-in has its own window and no broker.
+    () => ({ status, email, configured: true, signIn, signOut }),
     [status, email, signIn, signOut],
   );
 

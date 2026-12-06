@@ -1,0 +1,33 @@
+# Production image for OpenShift, on UBI 9 (nodejs-24 builds, nginx-126 serves).
+# One image for every environment: nothing about the identity broker is baked
+# in. The page reads /config.js (public/config.js is an empty one), which a
+# deployment replaces - in OpenShift by mounting a ConfigMap over it. See
+# src/config/runtime.ts. The API is reached on the page's own origin under /api
+# (nginx proxies it), hence no VITE_API_BASE_URL.
+#
+# Nothing about a particular organization is baked in either. The base images
+# default to the public UBI ones; a deployment behind its own registry passes
+# them as build arguments, and an npm configuration (registry, credentials) and
+# a CA bundle as optional BuildKit secrets, mounted for one RUN only:
+#   podman build --build-arg NODE_IMAGE=registry.internal/ubi9/nodejs-24 \
+#     --build-arg NGINX_IMAGE=registry.internal/ubi9/nginx-126 \
+#     --secret id=npmrc,src=$HOME/.npmrc --secret id=ca,src=<CA bundle> ...
+ARG NODE_IMAGE=registry.access.redhat.com/ubi9/nodejs-24
+ARG NGINX_IMAGE=registry.access.redhat.com/ubi9/nginx-126
+
+FROM ${NODE_IMAGE} AS build
+
+WORKDIR /opt/app-root/src
+COPY --chown=1001:0 package.json package-lock.json ./
+RUN --mount=type=secret,id=npmrc,mode=0444 --mount=type=secret,id=ca,mode=0444 \
+    if [ -f /run/secrets/npmrc ]; then export NPM_CONFIG_USERCONFIG=/run/secrets/npmrc; fi \
+ && if [ -f /run/secrets/ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/ca; fi \
+ && npm ci
+COPY --chown=1001:0 . .
+RUN npm run build
+
+FROM ${NGINX_IMAGE}
+COPY nginx.openshift.conf /etc/nginx/nginx.conf
+COPY --from=build /opt/app-root/src/dist /opt/app-root/src
+EXPOSE 8080
+CMD ["nginx", "-g", "daemon off;"]

@@ -378,6 +378,7 @@ The identity settings are the ones to get right:
 | `BMAPP_MODE` | `broker` (default) or `dev`. Never `dev` anywhere deployed. |
 | `BMAPP_OIDC_ISSUER` | The identity broker. Setting it alongside `dev` stops the server starting. |
 | `BMAPP_OIDC_CLIENT_ID` | What BMAPP is registered as. |
+| `BMAPP_OIDC_JWKS_URL` | Where the broker publishes its signing keys. Empty (the default) reads `jwks_uri` from the issuer's `/.well-known/openid-configuration`; set it only for a broker with no discovery document. |
 | `BMAPP_OIDC_AUDIENCE` | What a token must name as its audience; defaults to the client id. |
 | `BMAPP_ADMIN_EMAILS` | Comma-separated administrators. Empty refuses every write that needs one. |
 | `VITE_AUTH_MODE` | `dev` to obtain the session locally instead of from the broker. |
@@ -411,6 +412,41 @@ the backend's domain changes (Vite inlines `VITE_*` at build time).
 ```bash
 railway up backend --path-as-root --service backend
 railway up frontend --path-as-root --service frontend
+```
+
+## OpenShift images
+
+`backend/Dockerfile.openshift` and `frontend/Dockerfile.openshift` build the
+production images: UBI 9, an arbitrary UID, nothing written at runtime. The
+backend does not migrate on start; run `alembic upgrade head` from the same
+image in an init container. nginx serves the bundle and proxies `/api` to the
+`bmapp-backend` Service.
+
+One frontend image serves every environment, because it bakes in no broker
+setting. The page reads `/config.js` (`oidcAuthority`, `oidcClientId`,
+`oidcScope`), an empty file in the image that each environment replaces by
+mounting a ConfigMap over `/opt/app-root/src/config.js`. A served value beats
+the `VITE_OIDC_*` the bundle was built with, which beats the default; a
+deployment naming no broker shows "sign-in is not configured" on the signed-out
+page. `VITE_AUTH_MODE`, `VITE_DEV_EMAIL` and `VITE_API_BASE_URL` stay build-time.
+
+The images name no organization's infrastructure. Without arguments they build
+from public sources; behind a private registry and package mirror, pass:
+
+| Build input | Default | Image |
+|-------------|---------|-------|
+| `PYTHON_IMAGE` (arg) | `registry.access.redhat.com/ubi9/python-314` | backend |
+| `UV_IMAGE` (arg) | `ghcr.io/astral-sh/uv:latest` | backend |
+| `PYPI_INDEX_URL` (arg) | `https://pypi.org/simple` | backend |
+| `NODE_IMAGE` (arg) | `registry.access.redhat.com/ubi9/nodejs-24` | frontend |
+| `NGINX_IMAGE` (arg) | `registry.access.redhat.com/ubi9/nginx-126` | frontend |
+| `netrc` (secret) | none | backend: credentials for the index |
+| `npmrc` (secret) | none | frontend: registry and credentials |
+| `ca` (secret) | none | both: a CA bundle for the registry and mirror |
+
+```bash
+docker build -f backend/Dockerfile.openshift backend
+docker build -f frontend/Dockerfile.openshift frontend
 ```
 
 ## Open decisions

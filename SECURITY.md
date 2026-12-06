@@ -20,9 +20,9 @@ Browser --> BMAPP (SPA) --> corporate identity broker --> ADFS
 BMAPP integrates with the **identity broker only**, never with ADFS directly.
 The broker federates the organization's Active Directory through ADFS and issues
 the tokens BMAPP consumes. Its issuer is configured as `BMAPP_OIDC_ISSUER` for the
-backend and `VITE_OIDC_AUTHORITY` for the frontend; everything else (endpoints,
-signing keys) is read from its `/.well-known/openid-configuration` discovery
-document.
+backend and `oidcAuthority` in the served `/config.js` (or `VITE_OIDC_AUTHORITY`
+at build time) for the frontend; everything else (endpoints, signing keys) is
+read from its `/.well-known/openid-configuration` discovery document.
 
 ## Registering BMAPP with the broker
 
@@ -53,7 +53,7 @@ The React SPA handles authentication directly via **Authorization Code Flow with
 2. User authenticates via the broker → ADFS chain
 3. The broker redirects back to the SPA's callback URL with an authorization `code`
 4. SPA exchanges the `code` + `code_verifier` for an **access token** and **refresh token**
-5. SPA keeps tokens and the PKCE verifier **in memory** only (never in localStorage or sessionStorage — to mitigate XSS risks)
+5. SPA keeps the access and refresh tokens **in memory** only (never in localStorage or sessionStorage — to mitigate XSS risks). The one exception is the sign-in in progress: its `state` parameter and PKCE verifier are kept in the tab's `sessionStorage` from leaving for the broker until the response is read, because the redirect replaces the page and its memory. The library removes them when it reads the response, accepted or refused, and sweeps abandoned ones when the next sign-in starts. Neither is a token: the verifier is single-use and worthless without the authorization code, which the broker sends only to BMAPP's registered callback
 6. Every API request includes the `Authorization: Bearer <access_token>` header
 7. Before the access token expires, the SPA renews it silently (`offline_access` scope)
 
@@ -64,7 +64,7 @@ The React SPA handles authentication directly via **Authorization Code Flow with
 The backend acts as a **stateless OAuth2 Resource Server**:
 
 - Validates the JWT access token on every request: signature, issuer, audience and expiry
-- Retrieves the broker's signing keys via the JWKS endpoint (discovered from `/.well-known/openid-configuration`)
+- Retrieves the broker's signing keys via the JWKS endpoint: the `jwks_uri` of `/.well-known/openid-configuration`, resolved on first use and kept for the process. `BMAPP_OIDC_JWKS_URL` replaces discovery for a broker that serves none. A discovery document or key set that cannot be fetched is the same 401 as a bad signature
 - No server-side sessions — authentication state lives entirely in the token
 - Rejects requests with missing, expired, or invalid tokens with HTTP 401
 

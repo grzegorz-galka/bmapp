@@ -28,6 +28,7 @@ function wrapper(status: AuthState['status'] = 'signedIn') {
   const session: AuthState = {
     status,
     email: 'jan.kowalski@pse.pl',
+    configured: true,
     signIn: async () => {},
     signOut: async () => {},
   };

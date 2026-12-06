@@ -5,7 +5,7 @@
  * The user manager is substituted: these tests are about what the provider
  * does with what the library reports, not about the library.
  */
-import { describe, expect, it, vi, afterEach } from 'vitest';
+import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
@@ -20,7 +20,14 @@ import { AppRoutes } from '../../routes';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { dashboardSummary } from '../dashboard/dashboardFixture';
 
+// A deployment that names its broker: without an address the signed-out panel
+// offers no "Sign in" (see SignedOutPanel.configured.test.tsx).
+beforeEach(() => {
+  vi.stubEnv('VITE_OIDC_AUTHORITY', 'https://broker.example/realms/test');
+});
+
 afterEach(() => {
+  vi.unstubAllEnvs();
   resetAuthForTests();
   vi.restoreAllMocks();
 });

@@ -18,7 +18,11 @@ for an access token without ever holding a client secret.
 The system SHALL keep the access token only in the memory of the running page. It
 SHALL NOT write the access token, the refresh token or any value derived from them
 to browser storage that survives the page, so that a script injected into the page
-cannot read a token out of storage later.
+cannot read a token out of storage later. The `state` parameter and the PKCE
+verifier of a sign-in in progress are not tokens and SHALL be kept in the browser
+tab's session storage, so that the sign-in survives the person's trip to the
+broker; they SHALL be removed when the broker's response has been read, whether it
+is accepted or refused.
 
 While a person is signed in, the system SHALL send the access token with every
 request it makes to the API.
@@ -47,6 +51,18 @@ request it makes to the API.
 - **WHEN** a person starts the sign-in and abandons or is refused it at the broker
 - **THEN** they are returned signed out, told so in the active language, and may start
   the sign-in again
+
+#### Scenario: The sign-in survives the trip to the broker
+
+- **WHEN** a person starts the sign-in, the page is replaced by the broker's and the
+  broker returns the person to the callback page with a response to that sign-in
+- **THEN** the response is accepted and the person is signed in
+
+#### Scenario: The sign-in's state is removed once its response is read
+
+- **WHEN** the broker's response has been read, accepted or refused
+- **THEN** neither the `state` parameter nor the PKCE verifier of that sign-in remains
+  in browser storage, and no token was ever written there
 
 ### Requirement: A signed-in person can sign out
 
@@ -89,13 +105,21 @@ token SHALL be accepted only when its signature verifies against a key the
 identity broker publishes, when it was issued by that broker, when it names BMAPP
 as its intended audience, and when it has not expired.
 
+The system SHALL find the broker's published keys at the key set address named by
+the `jwks_uri` field of the broker's OIDC discovery document
+(`{issuer}/.well-known/openid-configuration`). Where `BMAPP_OIDC_JWKS_URL` is
+configured, the system SHALL use that address and SHALL NOT request the discovery
+document. The address SHALL be resolved when the first token needs verifying, not
+at startup, and a failed resolution SHALL NOT be remembered.
+
 A request carrying no token, or a token failing any of those checks, SHALL be
 refused with HTTP 401 and SHALL carry a stable code naming the reason:
 `auth.token_missing` when no token is presented, `auth.token_expired` when the
 token has expired, and `auth.token_invalid` for a signature, issuer or audience
-that does not hold. A refusal SHALL also carry human-readable English text for a
-developer, which clients are not expected to display. The system SHALL NOT reveal
-in the response which key, issuer or audience it expected.
+that does not hold, and when the broker's keys cannot be found or fetched. A
+refusal SHALL also carry human-readable English text for a developer, which
+clients are not expected to display. The system SHALL NOT reveal in the response
+which key, issuer, audience or address it expected, nor which step failed.
 
 Verification SHALL NOT require state held between requests: the token is the only
 evidence of identity, and no session is stored on the server.
@@ -132,6 +156,35 @@ evidence of identity, and no session is stored on the server.
 
 - **WHEN** a request carries a token that verifies against a key of a different issuer
 - **THEN** it is refused with HTTP 401 and the code `auth.token_invalid`
+
+#### Scenario: The keys are found through discovery
+
+- **WHEN** the broker's discovery document names a `jwks_uri` and a request carries a
+  token signed by a key published there
+- **THEN** the request proceeds as the person the token identifies
+
+#### Scenario: A configured key set address replaces discovery
+
+- **WHEN** `BMAPP_OIDC_JWKS_URL` is configured and a request carries a token signed by
+  a key published there
+- **THEN** the request proceeds, and the discovery document was not requested
+
+#### Scenario: The discovery document cannot be fetched
+
+- **WHEN** the broker's discovery document cannot be reached or names no `jwks_uri`
+- **THEN** the request is refused with HTTP 401 and the code `auth.token_invalid`,
+  and the response does not say that discovery failed
+
+#### Scenario: A failed lookup is retried
+
+- **WHEN** a request is refused because discovery failed, and the broker is reachable
+  by the time of the next request
+- **THEN** the next request with a valid token proceeds
+
+#### Scenario: The address is resolved once
+
+- **WHEN** two requests with valid tokens follow one another
+- **THEN** the discovery document is requested once
 
 ### Requirement: The signed-in person is the employee with that email
 
@@ -583,3 +636,70 @@ leave the stored value unchanged. No employee record SHALL be created this way.
   token carrying name claims
 - **THEN** no employee record is created, and the display name returned comes from the
   claims
+
+### Requirement: The broker settings are read when the page loads
+
+The system SHALL take the identity broker's address, BMAPP's client id and the
+scope it asks for from the configuration its web server serves with the page, so
+that one built application can be deployed against different brokers. For each of
+the three settings the value in that configuration SHALL be used when it is
+present and not blank; otherwise the value the application was built with;
+otherwise the application's default (client id `bmapp`, scope
+`openid email profile offline_access`, and no default address).
+
+The system SHALL NOT take whether development sign-in is offered, or the address
+of the API, from that configuration.
+
+#### Scenario: The served configuration is used
+
+- **WHEN** the page loads with a configuration naming an address, a client id and a scope
+- **THEN** the sign-in is started against that address with that client id and scope
+
+#### Scenario: The build's setting is used when none is served
+
+- **WHEN** the page loads with no configuration, and the application was built with a broker address
+- **THEN** the sign-in is started against the address it was built with
+
+#### Scenario: A served setting overrides the build's
+
+- **WHEN** the page loads with a configuration naming an address and the application was built with a different one
+- **THEN** the sign-in is started against the address in the configuration
+
+#### Scenario: A blank served setting counts as absent
+
+- **WHEN** the served configuration holds a blank scope
+- **THEN** the scope the application was built with, or else the default, is asked for
+
+#### Scenario: Defaults apply when nothing is set
+
+- **WHEN** the page loads with no configuration and no build-time settings
+- **THEN** the client id is `bmapp` and the scope is `openid email profile offline_access`
+
+#### Scenario: Development sign-in cannot be switched on by the configuration
+
+- **WHEN** the served configuration contains an authentication mode of `dev`
+- **THEN** it is ignored and the sign-in goes through the broker
+
+### Requirement: A deployment with no broker address says so
+
+The system SHALL, while nobody is signed in and no identity broker address is
+configured (outside development sign-in), say in the signed-out panel that
+signing in is not configured for this environment, and SHALL NOT offer the
+"Sign in" action. Where an address is configured the panel SHALL offer it as
+before. The text SHALL be available in both languages.
+
+#### Scenario: No broker address is configured
+
+- **WHEN** the signed-out panel is shown and no broker address is configured
+- **THEN** it says that sign-in is not configured for this environment and offers no
+  "Sign in" button
+
+#### Scenario: A broker address is configured
+
+- **WHEN** the signed-out panel is shown and a broker address is configured
+- **THEN** it offers the "Sign in" button and does not say that sign-in is not configured
+
+#### Scenario: The message is in the active language
+
+- **WHEN** the signed-out panel says that sign-in is not configured while the interface is in Polish
+- **THEN** the text is the Polish one

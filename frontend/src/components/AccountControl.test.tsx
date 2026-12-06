@@ -61,6 +61,7 @@ describe('the account control', () => {
         value={{
           status: 'signedIn',
           email: 'jan.kowalski@example.com',
+          configured: true,
           signIn: async () => {},
           signOut,
         }}

@@ -41,6 +41,10 @@ class Settings(BaseSettings):
 
     #: The identity broker that signs access tokens, and what it must claim.
     oidc_issuer: str = ""
+    #: Where the broker publishes its signing keys. Empty means "ask the
+    #: issuer's discovery document", which every OIDC provider serves; set it
+    #: only for a broker that does not.
+    oidc_jwks_url: str = ""
     oidc_client_id: str = "bmapp"
     #: The audience a token must name to be accepted here. Empty means "use the
     #: client id", which is what most brokers issue for a public client.
