@@ -8,8 +8,10 @@ mode is rejected by the other before its key is ever consulted - which is what
 makes dev mode unusable against a deployed server rather than merely discouraged.
 """
 
+import json
 import logging
 import secrets
+import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
@@ -28,6 +30,9 @@ ALGORITHMS: dict[Mode, list[str]] = {Mode.BROKER: ["RS256"], Mode.DEV: ["HS256"]
 
 #: The issuer dev-mode tokens claim. Not a URL, so it cannot collide with a broker.
 DEV_ISSUER = "bmapp-dev"
+
+#: How long to wait for the broker's discovery document before giving up.
+DISCOVERY_TIMEOUT_SECONDS = 5
 
 #: How long a dev token lasts. Long enough for a sitting, short enough to expire.
 DEV_TOKEN_LIFETIME = timedelta(hours=12)
@@ -59,13 +64,30 @@ def _dev_secret() -> str:
 
 
 @lru_cache
-def _jwk_client(issuer: str) -> PyJWKClient:
+def _discovered_jwks_uri(issuer: str) -> str:
+    """The key set address the issuer's discovery document names.
+
+    Cached per issuer once found. A failure raises and so is not cached: the
+    next request asks again, which is what lets the backend start while the
+    broker is down and recover when it is back.
+    """
+    url = f"{issuer.rstrip('/')}/.well-known/openid-configuration"
+    with urllib.request.urlopen(url, timeout=DISCOVERY_TIMEOUT_SECONDS) as response:
+        document = json.load(response)
+    uri = document.get("jwks_uri") if isinstance(document, dict) else None
+    if not isinstance(uri, str) or not uri:
+        raise ValueError("The discovery document names no jwks_uri.")
+    return uri
+
+
+@lru_cache
+def _jwk_client(jwks_uri: str) -> PyJWKClient:
     """The broker's key set, cached and re-fetched when it names a key we lack.
 
-    One client per issuer for the life of the process: it holds the cache, so
+    One client per address for the life of the process: it holds the cache, so
     building a new one per request would fetch the key set every time.
     """
-    return PyJWKClient(f"{issuer.rstrip('/')}/.well-known/jwks.json", cache_keys=True)
+    return PyJWKClient(jwks_uri, cache_keys=True)
 
 
 def _signing_key(token: str, settings: Settings) -> Any:
@@ -73,11 +95,14 @@ def _signing_key(token: str, settings: Settings) -> Any:
     if settings.mode is Mode.DEV:
         return _dev_secret()
     try:
-        return _jwk_client(settings.oidc_issuer).get_signing_key_from_jwt(token).key
+        jwks_uri = settings.oidc_jwks_url or _discovered_jwks_uri(settings.oidc_issuer)
+        return _jwk_client(jwks_uri).get_signing_key_from_jwt(token).key
     except Exception as error:
-        # Covers an unknown key id and a key set that cannot be reached. Either
-        # way the token cannot be verified, and the caller learns nothing about
-        # which it was.
+        # Covers an unreachable or malformed discovery document, an unknown
+        # key id and a key set that cannot be reached. Either way the token
+        # cannot be verified, and the caller learns nothing about which it was.
+        # The type is logged for the operator; never the token.
+        logger.warning("Broker keys unavailable: %s", type(error).__name__)
         raise UnauthenticatedError() from error
 
 

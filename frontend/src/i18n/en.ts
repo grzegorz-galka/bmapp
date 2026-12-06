@@ -832,6 +832,7 @@ export const en = {
     sessionEnded: 'Your session has ended. Sign in again to continue.',
     signedOutTitle: 'Signed out',
     signedOutBody: 'You are signed out. Sign in to see this page.',
+    notConfigured: 'Sign-in is not configured for this environment. Ask the administrator.',
     devLoginTitle: 'Sign in (development)',
     devLoginEmail: 'Email',
     devLoginPassword: 'Password',

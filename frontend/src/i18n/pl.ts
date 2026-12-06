@@ -782,6 +782,8 @@ export const pl: Translations = {
     sessionEnded: 'Twoja sesja wygasła. Zaloguj się ponownie, aby kontynuować.',
     signedOutTitle: 'Wylogowano',
     signedOutBody: 'Nie jesteś zalogowany. Zaloguj się, aby zobaczyć tę stronę.',
+    notConfigured:
+      'Logowanie nie jest skonfigurowane dla tego środowiska. Skontaktuj się z administratorem.',
     devLoginTitle: 'Logowanie (tryb deweloperski)',
     devLoginEmail: 'E-mail',
     devLoginPassword: 'Hasło',

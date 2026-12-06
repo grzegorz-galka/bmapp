@@ -48,6 +48,7 @@ function Session({ initial, children }: { initial: SessionStatus; children: Reac
     () => ({
       status,
       email: status === 'signedIn' ? MEMBER : null,
+      configured: true,
       signIn: async () => setStatus('signedIn'),
       signOut: async () => setStatus('signedOut'),
     }),

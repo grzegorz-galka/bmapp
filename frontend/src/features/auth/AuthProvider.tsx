@@ -18,6 +18,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import type { User, UserManager } from 'oidc-client-ts';
 import { createUserManager } from './config';
+import { brokerSettings } from '../../config/runtime';
 import { setAccessToken, setReauthenticate } from '../../api/client';
 
 export type SessionStatus = 'restoring' | 'signedIn' | 'signedOut' | 'ended';
@@ -26,6 +27,11 @@ export interface AuthState {
   status: SessionStatus;
   /** The email the token names, once there is one. */
   email: string | null;
+  /**
+   * Whether there is an identity broker to sign in with. False when the
+   * deployment names none, which the signed-out panel then says.
+   */
+  configured: boolean;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -153,9 +159,10 @@ export function AuthProvider({
     return () => setReauthenticate(null);
   }, [manager, adopt, forget]);
 
+  const configured = brokerSettings().authority !== '';
   const value = useMemo<AuthState>(
-    () => ({ status, email, signIn, signOut }),
-    [status, email, signIn, signOut],
+    () => ({ status, email, configured, signIn, signOut }),
+    [status, email, configured, signIn, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

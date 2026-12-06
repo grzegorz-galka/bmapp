@@ -1,0 +1,53 @@
+# Production image for OpenShift, on UBI 9. Code copied in, no --reload, no dev
+# dependencies. Runs under an arbitrary UID (restricted SCC) and writes nothing
+# at runtime. Migrations are not run on start: the Deployment runs
+# `alembic upgrade head` in an init container from this image.
+#
+# Nothing about a particular organization is baked in. The base images and the
+# package index default to public sources; a deployment behind its own registry
+# and mirror passes them as build arguments, and credentials and a CA bundle as
+# optional BuildKit secrets, which are mounted for one RUN and never reach a
+# layer:
+#   podman build --build-arg PYTHON_IMAGE=registry.internal/ubi9/python-314 \
+#     --build-arg PYPI_INDEX_URL=https://mirror.internal/simple \
+#     --secret id=netrc,src=<netrc> --secret id=ca,src=<CA bundle> ...
+ARG PYTHON_IMAGE=registry.access.redhat.com/ubi9/python-314
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:latest
+
+FROM ${UV_IMAGE} AS uv
+
+FROM ${PYTHON_IMAGE}
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    UV_PROJECT_ENVIRONMENT=/opt/app-root/venv \
+    UV_PYTHON_DOWNLOADS=never \
+    PATH=/opt/app-root/venv/bin:$PATH
+
+# uv is only a build tool; take the binary from its image.
+COPY --from=uv /uv /opt/app-root/bin/uv
+
+WORKDIR /opt/app-root/src
+
+# uv.lock names files on files.pythonhosted.org, so `uv sync --frozen` would
+# fetch from there even with a mirror configured. The lockfile is exported to a
+# requirements file instead (same versions, same hashes) and installed from
+# PYPI_INDEX_URL: one install path, whichever index serves the files.
+ARG PYPI_INDEX_URL=https://pypi.org/simple
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=secret,id=netrc,mode=0444 --mount=type=secret,id=ca,mode=0444 \
+    if [ -f /run/secrets/netrc ]; then export NETRC=/run/secrets/netrc; fi \
+ && if [ -f /run/secrets/ca ]; then export SSL_CERT_FILE=/run/secrets/ca; fi \
+ && uv export --frozen --no-dev --no-emit-project --format requirements-txt -o /tmp/requirements.txt \
+ && uv venv "$UV_PROJECT_ENVIRONMENT" \
+ && uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" --index-url "$PYPI_INDEX_URL" \
+      --require-hashes --no-deps -r /tmp/requirements.txt \
+ && rm -f /tmp/requirements.txt
+
+COPY alembic.ini ./
+COPY alembic ./alembic
+COPY app ./app
+
+EXPOSE 8000
+USER 1001
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

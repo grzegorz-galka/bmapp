@@ -92,6 +92,7 @@ export async function renderWithLanguage(
   const session: AuthState = {
     status,
     email,
+    configured: true,
     signIn: async () => {},
     signOut: async () => {},
   };

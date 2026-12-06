@@ -6,6 +6,7 @@
  * with PKCE is what replaces the secret.
  */
 import { UserManager, WebStorageStateStore, type UserManagerSettings } from 'oidc-client-ts';
+import { brokerSettings } from '../../config/runtime';
 
 /** Where the broker sends the browser back to after authenticating. */
 export const CALLBACK_PATH = '/auth/callback';
@@ -17,6 +18,11 @@ export const CALLBACK_PATH = '/auth/callback';
  * and refresh tokens readable by any script that reaches the page. The
  * specification requires that no token outlive the page, so the library is
  * given somewhere to put them that is forgotten on reload.
+ *
+ * It is for the tokens only. The state of a sign-in in progress cannot live
+ * here: signing in is a full page navigation to the broker and back, which
+ * forgets the page's memory, and the library would then refuse the response
+ * for want of a matching state. See `buildSettings`.
  *
  * It implements the `Storage` interface the library expects, backed by a Map
  * rather than by the browser.
@@ -51,17 +57,21 @@ export class InMemoryStorage implements Storage {
 
 export function buildSettings(origin: string = window.location.origin): UserManagerSettings {
   const store = new InMemoryStorage();
+  const broker = brokerSettings();
   return {
-    authority: import.meta.env.VITE_OIDC_AUTHORITY ?? '',
-    client_id: import.meta.env.VITE_OIDC_CLIENT_ID ?? 'bmapp',
+    authority: broker.authority,
+    client_id: broker.clientId,
     redirect_uri: `${origin}${CALLBACK_PATH}`,
     post_logout_redirect_uri: origin,
     response_type: 'code',
-    scope: import.meta.env.VITE_OIDC_SCOPE ?? 'openid email profile offline_access',
-    // Nothing is written anywhere that survives the page: neither the tokens
-    // once signed in, nor the PKCE verifier while signing in.
+    scope: broker.scope,
+    // Tokens are kept in memory only. The state parameter and PKCE verifier of
+    // a sign-in in progress are not tokens and must survive the trip to the
+    // broker, so they go to this tab's session storage; the library removes
+    // them as soon as it reads the broker's response, accepted or not, and
+    // sweeps abandoned ones when the next sign-in starts.
     userStore: new WebStorageStateStore({ store }),
-    stateStore: new WebStorageStateStore({ store }),
+    stateStore: new WebStorageStateStore({ store: window.sessionStorage }),
     // The library renews before expiry rather than after, so a request is
     // never sent with a token that has just died.
     automaticSilentRenew: true,

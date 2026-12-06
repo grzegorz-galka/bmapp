@@ -36,13 +36,14 @@ describe('tokens do not outlive the page', () => {
     expect(window.localStorage.length).toBe(0);
   });
 
-  it('is what the user manager is configured to use', () => {
+  it('is what the user manager keeps its tokens in', () => {
     const settings = buildSettings('https://bmapp.example');
 
-    // Both stores: the tokens once signed in, and the PKCE verifier while
-    // signing in, which is just as sensitive.
+    // The tokens once signed in are held in memory. The state of a sign-in in
+    // progress is not a token and is kept in session storage instead, so it
+    // survives the trip to the broker (signInState.test.ts).
     expect(settings.userStore).toBeDefined();
-    expect(settings.stateStore).toBeDefined();
+    expect(settings.userStore).not.toBe(settings.stateStore);
     expect(JSON.stringify(settings)).not.toContain('sessionStorage');
   });
 

@@ -12,15 +12,21 @@ import teamStyles from '../teams/teams.module.css';
 
 export function SignedOutPanel() {
   const { t } = useTranslation();
-  const { status, signIn } = useAuth();
+  const { status, configured, signIn } = useAuth();
 
   return (
     <main className={teamStyles.page}>
       <h1 className={teamStyles.heading}>{t('auth.signedOutTitle')}</h1>
       <p>{t(status === 'ended' ? 'auth.sessionEnded' : 'auth.signedOutBody')}</p>
-      <button type="button" className={controls.default} onClick={() => void signIn()}>
-        {t('auth.signIn')}
-      </button>
+      {configured ? (
+        <button type="button" className={controls.default} onClick={() => void signIn()}>
+          {t('auth.signIn')}
+        </button>
+      ) : (
+        // No broker address in this deployment: signing in cannot work, so the
+        // panel says so instead of offering a request that is known to fail.
+        <p role="status">{t('auth.notConfigured')}</p>
+      )}
     </main>
   );
 }
