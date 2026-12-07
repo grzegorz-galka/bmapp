@@ -35,12 +35,12 @@ The system SHALL display the company's mission, vision, values, strategic declar
 #### Scenario: The declarations are the company's
 
 - **WHEN** the dashboard is displayed in Polish
-- **THEN** the mission reads "Jesteśmy po to, aby zmieniać energetykę na lepsze", the vision reads "Chcemy tworzyć najlepsze rozwiązania w branży", the values are Skuteczność, Pasja, Innowacyjność and Współdziałanie in that order under "Nasze wartości", the strategic declaration under "Do 2030 roku" reads "PSE Innowacje stanie się firmą tworzącą najlepsze rozwiązania dla branży energetycznej w Polsce, osiągającą najwyższy poziom satysfakcji klientów." and "Osiągniemy to poprzez bycie najbardziej skutecznymi w dowożeniu.", and the goals are "Wzrost: 174 mln zł przychodu przy zatrudnieniu 397 osób" and "Satysfakcja klienta: pierwszy pomiar NPS z wynikiem dodatnim" under "W 2026 roku", then "Satysfakcja pracowników: eNPS 35+" and "Satysfakcja klienta: NPS 50+" under "Do 2030 roku"
+- **THEN** the mission reads "Jesteśmy po to, aby zmieniać energetykę na lepsze", the vision reads "Tworzymy rozwiązania dla energetyki przyszłości", the values are Skuteczność, Innowacyjność, Pasja and Współdziałanie in that order under "Nasze wartości", the strategic declaration under "Do 2030 roku" reads "PSE Innowacje uzyska zdolność do wdrażania nowych rozwiązań biznesowych w nie więcej niż trzy miesiące.", and the goals are "Time to market: TTM ≤ 3 miesiące", "Satysfakcja klienta: NPS 50+" and "Satysfakcja pracowników: eNPS 35+" under "Do 2030 roku"
 
 #### Scenario: The declarations are translated
 
 - **WHEN** the dashboard is displayed in English
-- **THEN** the mission reads "We are here to change the energy sector for the better", the values are Effectiveness, Passion, Innovation and Collaboration under "Our values", the strategic declaration is under "By 2030", and the goals are under "In 2026" and "By 2030"
+- **THEN** the mission reads "We are here to change the energy sector for the better", the values are Effectiveness, Innovation, Passion and Collaboration under "Our values", the strategic declaration is under "By 2030", and the goals are under "By 2030"
 
 #### Scenario: The declarations follow a language change
 

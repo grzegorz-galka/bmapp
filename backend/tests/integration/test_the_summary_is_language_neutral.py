@@ -55,7 +55,7 @@ def test_prose_carries_both_languages(client: TestClient) -> None:
         *(group["horizon"] for group in declarations["goals"]),
         *(item for group in declarations["goals"] for item in group["items"]),
     ]
-    assert len(texts) == 2 + 4 + 1 + 2 + 2 + 4
+    assert len(texts) == 2 + 4 + 1 + 1 + 1 + 3
     for text in texts:
         assert set(text) == {"en", "pl"}, text
         assert text["en"].strip(), text

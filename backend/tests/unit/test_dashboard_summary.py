@@ -46,7 +46,7 @@ def test_a_teams_badge_comes_from_its_name(name: str, initials: str) -> None:
 def test_each_value_has_its_own_pictogram() -> None:
     icons = [value.icon for value in DECLARATIONS.values]
 
-    assert icons == ["effectiveness", "passion", "innovation", "collaboration"]
+    assert icons == ["effectiveness", "innovation", "passion", "collaboration"]
 
 
 class TestUpcoming:

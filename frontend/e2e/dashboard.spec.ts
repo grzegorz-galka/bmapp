@@ -72,7 +72,7 @@ test('the dashboard shows the declarations, the teams and the assigned items', a
     page.getByText('We are here to change the energy sector for the better'),
   ).toBeVisible();
   const band = page.getByRole('region', { name: en.declarations.band });
-  for (const value of ['Effectiveness', 'Passion', 'Innovation', 'Collaboration']) {
+  for (const value of ['Effectiveness', 'Innovation', 'Passion', 'Collaboration']) {
     await expect(band.getByText(value, { exact: true })).toBeVisible();
   }
   for (const heading of [en.declarations.values, en.declarations.strategy, en.declarations.goals]) {
