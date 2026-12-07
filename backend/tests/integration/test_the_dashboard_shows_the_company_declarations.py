@@ -14,40 +14,36 @@ def test_the_declarations_are_the_companys(client: TestClient) -> None:
     declarations = dashboard_of(client)["declarations"]
 
     assert declarations["mission"]["pl"] == "Jesteśmy po to, aby zmieniać energetykę na lepsze"
-    assert declarations["vision"]["pl"] == "Chcemy tworzyć najlepsze rozwiązania w branży"
+    assert declarations["vision"]["pl"] == "Tworzymy rozwiązania dla energetyki przyszłości"
     assert [value["name"]["pl"] for value in declarations["values"]] == [
         "Skuteczność",
-        "Pasja",
         "Innowacyjność",
+        "Pasja",
         "Współdziałanie",
     ]
     assert [value["icon"] for value in declarations["values"]] == [
         "effectiveness",
-        "passion",
         "innovation",
+        "passion",
         "collaboration",
     ]
     strategy = declarations["strategy"]
     assert strategy["horizon"]["pl"] == "Do 2030 roku"
     assert [statement["pl"] for statement in strategy["statements"]] == [
-        "PSE Innowacje stanie się firmą tworzącą najlepsze rozwiązania dla branży "
-        "energetycznej w Polsce, osiągającą najwyższy poziom satysfakcji klientów.",
-        "Osiągniemy to poprzez bycie najbardziej skutecznymi w dowożeniu.",
+        "PSE Innowacje uzyska zdolność do wdrażania nowych rozwiązań biznesowych "
+        "w nie więcej niż trzy miesiące.",
     ]
     assert [
         (group["horizon"]["pl"], [item["pl"] for item in group["items"]])
         for group in declarations["goals"]
     ] == [
         (
-            "W 2026 roku",
-            [
-                "Wzrost: 174 mln zł przychodu przy zatrudnieniu 397 osób",
-                "Satysfakcja klienta: pierwszy pomiar NPS z wynikiem dodatnim",
-            ],
-        ),
-        (
             "Do 2030 roku",
-            ["Satysfakcja pracowników: eNPS 35+", "Satysfakcja klienta: NPS 50+"],
+            [
+                "Time to market: TTM ≤ 3 miesiące",
+                "Satysfakcja klienta: NPS 50+",
+                "Satysfakcja pracowników: eNPS 35+",
+            ],
         ),
     ]
 
@@ -61,9 +57,9 @@ def test_the_declarations_are_translated(client: TestClient) -> None:
     )
     assert [value["name"]["en"] for value in declarations["values"]] == [
         "Effectiveness",
-        "Passion",
         "Innovation",
+        "Passion",
         "Collaboration",
     ]
     assert declarations["strategy"]["horizon"]["en"] == "By 2030"
-    assert [group["horizon"]["en"] for group in declarations["goals"]] == ["In 2026", "By 2030"]
+    assert [group["horizon"]["en"] for group in declarations["goals"]] == ["By 2030"]

@@ -107,49 +107,33 @@ DECLARATIONS = Declarations(
         "Jesteśmy po to, aby zmieniać energetykę na lepsze",
     ),
     vision=_text(
-        "We want to create the best solutions in the industry",
-        "Chcemy tworzyć najlepsze rozwiązania w branży",
+        "We create solutions for the energy sector of the future",
+        "Tworzymy rozwiązania dla energetyki przyszłości",
     ),
     values=[
         Value(name=_text("Effectiveness", "Skuteczność"), icon="effectiveness"),
-        Value(name=_text("Passion", "Pasja"), icon="passion"),
         Value(name=_text("Innovation", "Innowacyjność"), icon="innovation"),
+        Value(name=_text("Passion", "Pasja"), icon="passion"),
         Value(name=_text("Collaboration", "Współdziałanie"), icon="collaboration"),
     ],
     strategy=Strategy(
         horizon=_text("By 2030", "Do 2030 roku"),
         statements=[
             _text(
-                "PSE Innowacje will become the company creating the best solutions for the "
-                "energy sector in Poland, achieving the highest level of customer satisfaction.",
-                "PSE Innowacje stanie się firmą tworzącą najlepsze rozwiązania dla branży "
-                "energetycznej w Polsce, osiągającą najwyższy poziom satysfakcji klientów.",
-            ),
-            _text(
-                "We will achieve this by being the most effective at delivering.",
-                "Osiągniemy to poprzez bycie najbardziej skutecznymi w dowożeniu.",
+                "PSE Innowacje will be able to implement new business solutions "
+                "in no more than three months.",
+                "PSE Innowacje uzyska zdolność do wdrażania nowych rozwiązań biznesowych "
+                "w nie więcej niż trzy miesiące.",
             ),
         ],
     ),
     goals=[
         GoalGroup(
-            horizon=_text("In 2026", "W 2026 roku"),
-            items=[
-                _text(
-                    "Growth: PLN 174 million in revenue with a headcount of 397",
-                    "Wzrost: 174 mln zł przychodu przy zatrudnieniu 397 osób",
-                ),
-                _text(
-                    "Customer satisfaction: a first NPS measurement with a positive score",
-                    "Satysfakcja klienta: pierwszy pomiar NPS z wynikiem dodatnim",
-                ),
-            ],
-        ),
-        GoalGroup(
             horizon=_text("By 2030", "Do 2030 roku"),
             items=[
-                _text("Employee satisfaction: eNPS 35+", "Satysfakcja pracowników: eNPS 35+"),
+                _text("Time to market: TTM ≤ 3 months", "Time to market: TTM ≤ 3 miesiące"),
                 _text("Customer satisfaction: NPS 50+", "Satysfakcja klienta: NPS 50+"),
+                _text("Employee satisfaction: eNPS 35+", "Satysfakcja pracowników: eNPS 35+"),
             ],
         ),
     ],
