@@ -10,7 +10,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.integration.meetings_api import error_of
-from tests.integration.metric_types_api import add_type, add_type_threshold
+from tests.integration.metric_types_api import (
+    add_type,
+    add_type_threshold,
+    linked_type,
+)
 from tests.integration.metrics_api import freeze_today
 from tests.integration.project_metrics_api import add_metric_of
 from tests.integration.projects_api import add_product, add_project
@@ -44,7 +48,7 @@ def test_a_projects_metric_is_created_from_a_type(
         "direction": "lower_is_better",
         "hidden": True,
     }
-    assert metric["metric_type"] == {"id": budget["id"], "name": "Budget consumed"}
+    assert metric["metric_type"] == linked_type(budget["id"], "Budget consumed")
     assert metric["project"]["code"] == "PRJ-042"
     assert (metric["threshold"]["green_hi"], metric["threshold"]["amber_hi"]) == ("80", "95")
 

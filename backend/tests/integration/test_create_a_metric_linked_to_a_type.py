@@ -6,7 +6,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.integration.meetings_api import error_of
-from tests.integration.metric_types_api import add_linked_metric, add_type, add_type_threshold
+from tests.integration.metric_types_api import (
+    add_linked_metric,
+    add_type,
+    add_type_threshold,
+    linked_type,
+)
 from tests.integration.metrics_api import MONDAY, add_metric, metrics_of
 from tests.integration.teams_api import register
 
@@ -29,7 +34,7 @@ def test_a_metric_is_created_from_a_type(
         "unit": "%",
         "decimals": 2,
         "direction": "higher_is_better",
-        "metric_type": {"id": metric_type["id"], "name": "Service availability"},
+        "metric_type": linked_type(metric_type["id"], "Service availability"),
     }
     assert metric["threshold"] == version
     assert metrics_of(client, team["id"]) == [metric]
@@ -43,7 +48,7 @@ def test_a_linked_metric_under_its_own_name(client: TestClient) -> None:
     metric = add_linked_metric(client, team["id"], metric_type["id"], name=" Availability (prod) ")
 
     assert metric["name"] == "Availability (prod)"
-    assert metric["metric_type"] == {"id": metric_type["id"], "name": "Service availability"}
+    assert metric["metric_type"] == linked_type(metric_type["id"], "Service availability")
 
 
 def test_two_metrics_of_one_board_follow_the_same_type(client: TestClient) -> None:

@@ -389,6 +389,28 @@ export const pl: Translations = {
     sparklineLabel: '{{name}} na ostatnich spotkaniach: {{count}}',
     nameHidden: 'Ukryte',
   },
+  rag: {
+    kind: 'Status RAG',
+    kindLegend: 'Co zawiera wskaźnik tego typu?',
+    kindNumber: 'Liczbę',
+    kindRag: 'Status RAG',
+    kindNumberHint: 'Kolor zielony, żółty lub czerwony wynika z progu.',
+    kindRagHint:
+      'Wartością jest sam kolor: czerwony, żółty lub zielony. Bez jednostki, kierunku i progu.',
+    noStatus: 'Brak statusu',
+    valueLabel: 'Status RAG: {{name}}',
+    commentNeeded: '{{status}} wymaga komentarza. Bez niego nic nie zostanie zapisane.',
+    was: 'było: {{status}}',
+    meaning: '{{status}}: {{meaning}}',
+    chartData: 'Statusy pokazane na wykresie',
+    meaningsLegend: 'Co oznaczają kolory',
+    meaningsHint:
+      'Opcjonalnie, do 200 znaków każdy. Pokazywane bez zmian przy wpisywaniu wyników i na tablicy.',
+    green_meaning: 'Co oznacza zielony',
+    amber_meaning: 'Co oznacza żółty',
+    red_meaning: 'Co oznacza czerwony',
+    noMeanings: 'Znaczenie kolorów nie jest opisane.',
+  },
   tile: {
     target: 'Cel: {{target}}',
     badgeLabel: '{{status}}. {{target}}',
@@ -934,7 +956,7 @@ export const pl: Translations = {
     'threshold_tolerance.negative': 'Tolerancja nie może być mniejsza niż 0.',
     'metric_value.out_of_range':
       'Wartość musi być mniejsza niż 1 000 000 000 000 000 i mieć najwyżej 6 miejsc po przecinku.',
-    'metric_value.comment_required': 'Kolor ręczny wymaga komentarza.',
+    'metric_value.comment_required': 'Ten kolor wymaga komentarza.',
     'metric_value.meeting_frozen': 'Tego spotkania nie można już edytować.',
     'metric_value_reason.blank': 'Podaj powód korekty.',
     'derivation.source_count':
@@ -1001,5 +1023,15 @@ export const pl: Translations = {
     'metric.type_linked':
       'Ten wskaźnik podąża za swoim typem: jednostkę, miejsca po przecinku, kierunek i progi zmienia się w typie albo najpierw odłącz wskaźnik od typu.',
     'metric.not_type_linked': 'Ten wskaźnik nie jest połączony z typem wskaźnika.',
+    'metric_domain.immutable': 'Rodzaju wartości wskaźnika nie można zmienić. Dodaj nowy wskaźnik.',
+    'metric.rag_type_required': 'Wskaźnik RAG wymaga typu wskaźnika. Wybierz typ.',
+    'metric.rag_detach': 'Wskaźnik RAG pozostaje połączony z typem wskaźnika.',
+    'metric_type.rag_definition': 'Status RAG nie ma jednostki, miejsc po przecinku ani kierunku.',
+    'metric_type_meaning.too_long': 'Użyj najwyżej 200 znaków.',
+    'metric_type_meaning.not_rag': 'Tylko typ RAG opisuje swoje kolory.',
+    'threshold.rag_type': 'Status RAG nie ma progu.',
+    'metric_value.wrong_domain': 'Ten wskaźnik nie przyjmuje takiej wartości.',
+    'derivation.rag_metric': 'Wskaźnik RAG nie może być wyliczany.',
+    'derivation_source.rag_metric': 'Wskaźnik RAG nie ma liczby, z której można wyliczać.',
   },
 };

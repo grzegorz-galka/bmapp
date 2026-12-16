@@ -1,4 +1,4 @@
-"""The fixed vocabularies of metrics: direction, colour, status and derivation.
+"""The fixed vocabularies of metrics: direction, value domain, colour, status and derivation.
 
 Here rather than beside the models or the status rule because both use them,
 and the status rule must not import SQLAlchemy - through the models package
@@ -16,8 +16,16 @@ class Direction(StrEnum):
     WITHIN_BAND = auto()
 
 
+class ValueDomain(StrEnum):
+    """What a metric's values are. Fixed when the metric or its type is added."""
+
+    NUMBER = auto()
+    #: Red, amber or green as the value itself, with no unit, direction or threshold.
+    RAG = auto()
+
+
 class Colour(StrEnum):
-    """A colour a member may set by hand on a value."""
+    """Green, amber or red: set by hand over a number, or a RAG metric's value."""
 
     GREEN = auto()
     AMBER = auto()

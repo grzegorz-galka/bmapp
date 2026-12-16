@@ -10,7 +10,12 @@ from fastapi.testclient import TestClient
 
 from tests.integration.derivations_api import derivation, derived, named_sources, set_derivation
 from tests.integration.meetings_api import open_meeting
-from tests.integration.metric_types_api import add_linked_metric, add_type, add_type_threshold
+from tests.integration.metric_types_api import (
+    add_linked_metric,
+    add_type,
+    add_type_threshold,
+    linked_type,
+)
 from tests.integration.metrics_api import add_metric, freeze_today, record
 from tests.integration.teams_api import register
 
@@ -49,7 +54,7 @@ def test_a_derived_metric_linked_to_a_type(
 
     assert response.status_code == 201, response.json()
     metric = response.json()
-    assert metric["metric_type"] == {"id": availability["id"], "name": "Availability"}
+    assert metric["metric_type"] == linked_type(availability["id"], "Availability")
     assert metric["derivation"]["kind"] == "mean"
     meeting = open_meeting(client, team, "2026-10-14")
     value = derived(client, team, meeting["id"], metric["id"])["value"]

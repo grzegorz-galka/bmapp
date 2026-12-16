@@ -12,7 +12,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.integration.meetings_api import open_meeting
-from tests.integration.metric_types_api import add_linked_metric, add_type
+from tests.integration.metric_types_api import (
+    add_linked_metric,
+    add_type,
+    linked_type,
+)
 from tests.integration.metrics_api import board_of, freeze_today, tile
 from tests.integration.project_metrics_api import add_metric_of
 from tests.integration.projects_api import add_product, add_project
@@ -37,7 +41,7 @@ def test_a_projects_metric_is_created_shown(
 
     assert metric["hidden"] is False
     assert metric["project"]["code"] == "PRJ-042"
-    assert metric["metric_type"] == {"id": budget["id"], "name": "Budget consumed"}
+    assert metric["metric_type"] == linked_type(budget["id"], "Budget consumed")
     # The board gives it a tile; the frontend labels it "PRJ-042 · Budget consumed".
     entry = tile(board_of(client, team["id"], meeting["id"]), metric["id"])
     assert (entry["metric"]["name"], entry["metric"]["hidden"]) == ("Budget consumed", False)
@@ -53,7 +57,7 @@ def test_a_products_metric_with_a_type(client: TestClient) -> None:
     typed = add_linked_metric(client, team["id"], nps["id"], product_id=product["id"], hidden=False)
     own = add_metric_of(client, team["id"], "Churn", product_id=product["id"], hidden=False)
 
-    assert (typed["name"], typed["metric_type"]) == ("NPS", {"id": nps["id"], "name": "NPS"})
+    assert (typed["name"], typed["metric_type"]) == ("NPS", linked_type(nps["id"], "NPS"))
     assert (own["name"], own["metric_type"]) == ("Churn", None)
     for metric in (typed, own):
         assert metric["product"]["name"] == "Customer portal"

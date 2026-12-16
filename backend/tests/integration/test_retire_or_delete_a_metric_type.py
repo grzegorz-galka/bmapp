@@ -10,6 +10,7 @@ from tests.integration.metric_types_api import (
     add_type_threshold,
     catalogue,
     change_type,
+    rag_status_type,
     type_thresholds_of,
 )
 from tests.integration.metrics_api import (
@@ -74,7 +75,7 @@ def test_an_unlinked_type_is_deleted(client: TestClient) -> None:
     response = client.delete(f"/metric-types/{metric_type['id']}")
 
     assert response.status_code == 204
-    assert catalogue(client) == [kept]
+    assert catalogue(client) == [kept, rag_status_type(client)]
     gone = client.get(f"/metric-types/{metric_type['id']}/thresholds")
     assert (gone.status_code, error_of(gone)) == (404, (None, "metric_type.not_found"))
 

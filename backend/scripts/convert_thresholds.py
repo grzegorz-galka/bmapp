@@ -646,7 +646,10 @@ def read_metrics(session: Session) -> tuple[list[MetricData], list[str]]:
             .where(Metric.metric_type_id.is_(None))
             .order_by(Metric.team_id, Metric.name)
         ),
-        *session.scalars(select(MetricType).order_by(MetricType.name)),
+        # A RAG type has no direction and takes no threshold to convert.
+        *session.scalars(
+            select(MetricType).where(MetricType.direction.is_not(None)).order_by(MetricType.name)
+        ),
     ]
     metrics = [
         MetricData(

@@ -25,6 +25,7 @@ function metric(id: string, group: MetricGroup | null, position: number): Metric
     name: id,
     unit: '',
     decimals: 0,
+    value_domain: 'number',
     direction: 'higher_is_better',
     group,
     position,

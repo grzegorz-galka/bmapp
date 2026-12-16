@@ -10,7 +10,8 @@ export interface PrefillSource {
   metric_type: Pick<LinkedMetricType, 'id'> | null;
   unit: string;
   decimals: number;
-  direction: Direction;
+  /** Null only for a RAG metric, which is never a source. */
+  direction: Direction | null;
 }
 
 export interface Prefill {
@@ -40,7 +41,7 @@ export function prefillFromSources(kind: DerivationKind, sources: PrefillSource[
   const decimals = shared(sources.map((source) => source.decimals));
   if (decimals !== undefined) prefill.decimals = decimals;
   const direction = shared(sources.map((source) => source.direction));
-  if (direction !== undefined && (kind !== 'delta' || direction !== 'within_band')) {
+  if (direction && (kind !== 'delta' || direction !== 'within_band')) {
     prefill.direction = direction;
   }
   return prefill;

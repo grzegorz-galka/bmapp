@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.integration.meetings_api import open_meeting
+from tests.integration.metric_types_api import add_rag_metric
 from tests.integration.metrics_api import add_metric, board_of, freeze_today, record
 from tests.integration.teams_api import add, member_id, register
 
@@ -73,3 +74,28 @@ def test_a_hidden_metric_counts_towards_completeness(
     ]
     # The board still returns it, marked, for the recording view to list.
     assert [m["metric"]["hidden"] for m in board["metrics"]].count(True) == 1
+
+
+def test_a_rag_metric_without_a_value_is_missing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Scenario: A RAG metric without a value is missing."""
+    freeze_today(monkeypatch)
+    team = register(client)
+    meeting = open_meeting(client, team["id"], "2026-10-14")
+    revenue = add_metric(client, team["id"], "Revenue")
+    health = add_rag_metric(client, team["id"], "Health")
+    record(client, team["id"], meeting["id"], revenue["id"], value="1")
+
+    completeness = board_of(client, team["id"], meeting["id"])["completeness"]
+
+    assert (completeness["recorded"], completeness["total"]) == (1, 2)
+    assert completeness["missing"] == [
+        {
+            "metric_id": health["id"],
+            "name": "Health",
+            "owner": None,
+            "project": None,
+            "product": None,
+        }
+    ]

@@ -7,7 +7,8 @@
  * specs/projects-and-products (all in the guided-metric-creation change).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
 import { MetricSettingsPage } from './MetricSettingsPage';
@@ -18,6 +19,7 @@ import type { MetricType } from '../../api/metricTypes';
 import type { Project } from '../../api/projects';
 import type { Product } from '../../api/products';
 import type { Team, TeamDetail } from '../../api/teams';
+import { RAG_TYPE, ragDefinition } from '../board/boardFixture';
 
 const TEAM_ID = 'team-1';
 const LEADER = 'anna@example.com';
@@ -65,16 +67,21 @@ const TYPE_THRESHOLD: Threshold = {
   recorded_at: '2026-10-01T08:00:00Z',
 };
 
+/** A type that says nothing of its colours, as every number type does. */
+const NO_MEANINGS = { green_meaning: null, amber_meaning: null, red_meaning: null };
+
 function metricType(overrides: Partial<MetricType> = {}): MetricType {
   return {
     id: 'type-availability',
     name: 'Availability',
     unit: '%',
     decimals: 2,
+    value_domain: 'number',
     direction: 'higher_is_better',
     retired: false,
     threshold: TYPE_THRESHOLD,
     linked_metrics: 2,
+    ...NO_MEANINGS,
     ...overrides,
   };
 }
@@ -86,7 +93,7 @@ const TYPES: MetricType[] = [
   metricType({ id: 'type-uptime', name: 'Uptime', threshold: null, linked_metrics: 0 }),
 ];
 
-const AVAILABILITY_LINK = { id: 'type-availability', name: 'Availability' };
+const AVAILABILITY_LINK = { id: 'type-availability', name: 'Availability', ...NO_MEANINGS };
 
 function metric(overrides: Partial<Metric> = {}): Metric {
   return {
@@ -96,6 +103,7 @@ function metric(overrides: Partial<Metric> = {}): Metric {
     name: 'Revenue',
     unit: 'mln zł',
     decimals: 1,
+    value_domain: 'number',
     direction: 'higher_is_better',
     group: null,
     position: 0,
@@ -109,6 +117,20 @@ function metric(overrides: Partial<Metric> = {}): Metric {
     ...overrides,
   };
 }
+
+/** The catalogue with the standard RAG type, which says only what red means. */
+const WITH_RAG: MetricType[] = [
+  ...TYPES,
+  metricType({
+    ...RAG_TYPE,
+    unit: '',
+    decimals: 0,
+    value_domain: 'rag',
+    direction: null,
+    threshold: null,
+    linked_metrics: 0,
+  }),
+];
 
 function project(code: string, active = true): Project {
   return {
@@ -153,7 +175,7 @@ beforeEach(() => {
     const created = metric({
       id: 'metric-new',
       name: (body.name as string | undefined) ?? type?.name ?? '',
-      metric_type: type ? { id: type.id, name: type.name } : null,
+      metric_type: type ?? null,
     });
     metrics = [...metrics, created];
     return jsonResponse(created, 201);
@@ -544,5 +566,128 @@ describe('a project or product from the dialog', () => {
       `/teams/${TEAM_ID}/projects-and-products`,
     );
     expect(dialog.queryByLabelText(create.productLabel)).not.toBeInTheDocument();
+  });
+});
+
+describe('a RAG metric in the create dialog', () => {
+  it('A RAG metric is created in the dialog', async () => {
+    types = WITH_RAG;
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    await toTypeStep(user, dialog);
+    const rag = dialog.getByRole('radio', { name: 'RAG Status' });
+    expect(rag).toHaveAccessibleDescription(en.rag.kind);
+    await user.click(rag);
+    await next(user, dialog);
+
+    for (const label of [
+      en.metrics.unitLabel,
+      en.metrics.decimalsLabel,
+      en.metrics.directionLabel,
+    ]) {
+      expect(dialog.queryByLabelText(label)).not.toBeInTheDocument();
+    }
+    // In place of a definition: what it is, and the one colour its type describes.
+    expect(dialog.getByText(`From the type: ${en.rag.kind}`)).toBeInTheDocument();
+    const meanings = dialog.getByRole('list', { name: en.rag.meaningsLegend });
+    expect(within(meanings).getAllByRole('listitem')).toHaveLength(1);
+    expect(meanings).toHaveTextContent('Red: The deadline or budget will be missed');
+    const name = dialog.getByLabelText(en.metrics.nameLabel);
+    await user.clear(name);
+    await user.type(name, 'Team health');
+    await user.click(dialog.getByRole('button', { name: en.metrics.add }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(lastBody()).toEqual({
+      metric_type_id: RAG_TYPE.id,
+      name: 'Team health',
+      group_id: null,
+      owner_employee_id: null,
+      hidden: false,
+    });
+    const row = (await screen.findByText('Team health')).closest('li')!;
+    expect(row).toHaveTextContent('Metric type: RAG Status');
+  });
+
+  it('A derived metric holds a number', async () => {
+    types = WITH_RAG;
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    // Chosen while the source was custom, so the change of source has to drop it.
+    await toTypeStep(user, dialog);
+    await user.click(dialog.getByRole('radio', { name: 'RAG Status' }));
+    await user.click(dialog.getByRole('button', { name: create.back }));
+    await user.click(dialog.getByRole('radio', { name: create.source_derivation }));
+    await user.selectOptions(dialog.getByLabelText(en.metrics.derivationKindLabel), 'sum');
+    await user.click(dialog.getByRole('button', { name: en.metrics.addSource }));
+    const source = dialog.getByLabelText('Source 1: metric');
+    await within(source).findByRole('option', { name: 'Revenue' });
+    await user.selectOptions(source, 'metric-revenue');
+    await toTypeStep(user, dialog);
+
+    expect(dialog.getByRole('radio', { name: 'Availability' })).toBeInTheDocument();
+    expect(dialog.queryByRole('radio', { name: 'RAG Status' })).not.toBeInTheDocument();
+    expect(dialog.getByRole('radio', { name: create.noType })).toBeChecked();
+    await next(user, dialog);
+    await user.type(dialog.getByLabelText(en.metrics.nameLabel), 'Total revenue');
+    await user.click(dialog.getByRole('button', { name: en.metrics.add }));
+    expect(lastBody()).not.toHaveProperty('metric_type_id');
+  });
+
+  it.each([
+    ['retired', () => WITH_RAG.map((type) => ({ ...type, retired: true })), 'metric_type.retired'],
+    ['deleted', () => TYPES, 'metric_type.not_found'],
+  ] as const)(
+    'a chosen type that is %s meanwhile is refused, not dropped',
+    async (_, then, code) => {
+      types = WITH_RAG;
+      answer = () => errorResponse(409, 'metric_type_id', code);
+      const user = userEvent.setup();
+      const dialog = await openDialog(user);
+      await toTypeStep(user, dialog);
+      await user.click(dialog.getByRole('radio', { name: 'RAG Status' }));
+      await next(user, dialog);
+      const name = dialog.getByLabelText(en.metrics.nameLabel);
+      await user.clear(name);
+      await user.type(name, 'Health');
+
+      // Coming back to the tab reads the catalogue again.
+      types = then();
+      const reads = () =>
+        fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/metric-types')).length;
+      const before = reads();
+      act(() => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+      await act(async () => {});
+      focusManager.setFocused(undefined);
+
+      await user.click(dialog.getByRole('button', { name: en.metrics.add }));
+      expect(lastBody()).toMatchObject({ metric_type_id: RAG_TYPE.id, name: 'Health' });
+      expect(await dialog.findByRole('alert')).toHaveTextContent(en.errors[code]);
+      expect(dialog.getByText(stepText(2, create.step_type))).toBeInTheDocument();
+    },
+  );
+
+  it('The picker leaves RAG metrics out', async () => {
+    metrics = [metric(), { ...ragDefinition(), team_id: TEAM_ID, threshold: null }];
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    await user.click(dialog.getByRole('radio', { name: create.source_derivation }));
+    await user.selectOptions(dialog.getByLabelText(en.metrics.derivationKindLabel), 'mean');
+    await user.click(dialog.getByRole('button', { name: en.metrics.addSource }));
+    const source = dialog.getByLabelText('Source 1: metric');
+    await within(source).findByRole('option', { name: 'Revenue' });
+
+    expect(
+      within(source)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([en.metrics.chooseMetric, 'Revenue']);
   });
 });

@@ -26,6 +26,9 @@ import {
   MEMBER,
   MEMBER_NAME,
   MONDAY,
+  RAG_TYPE,
+  ragDefinition,
+  ragTile,
   serveBoard,
   TEAM_ID,
   threshold,
@@ -646,6 +649,246 @@ describe('the recording view', () => {
     const table = screen.getByRole('table');
     // The head, one group heading and the one metric's row.
     expect(within(table).getAllByRole('row')).toHaveLength(3);
+  });
+});
+
+/*
+ * A RAG metric's row, from specs/rag-metrics: "Recording a RAG value in the
+ * recording view", "Red and Amber wait for their comment" and "The meaning of
+ * the chosen colour is shown".
+ */
+describe('a RAG metric in the recording view', () => {
+  const NAME = 'RAG status: Health';
+  const URL = `/api/teams/${TEAM_ID}/meetings/m-2026-10-14/values/metric-health`;
+  const WAITING = en.rag.commentNeeded.replace('{{status}}', en.status.red);
+
+  /** Nothing recorded yet this week; red at the previous meeting. */
+  function unrecorded(overrides: Partial<BoardMetric> = {}) {
+    return ragTile({
+      rag: null,
+      status: 'no_data',
+      comment: null,
+      improvement: null,
+      improvement_4: null,
+      ...overrides,
+    });
+  }
+
+  async function openRag(entry = unrecorded()) {
+    fixtures.boards['m-2026-10-14'] = board('2026-10-14', { metrics: [entry] });
+    const user = await openRecording();
+    return {
+      user,
+      list: screen.getByRole<HTMLSelectElement>('combobox', { name: NAME }),
+      comment: screen.getByRole('textbox', { name: 'Comment: Health' }),
+      row: within(screen.getByRole('table')).getByRole('row', { name: /Health/ }),
+    };
+  }
+
+  it('Green is recorded at once', async () => {
+    const { user, list } = await openRag();
+
+    await user.selectOptions(list, 'Green');
+    await user.tab();
+
+    expect(lastWrite()).toEqual({
+      url: URL,
+      body: { value: null, manual_status: null, rag: 'green', comment: null },
+    });
+    expect(await screen.findByText(en.recording.saved)).toBeInTheDocument();
+  });
+
+  it('The week starts without a status', async () => {
+    const { list, comment, row } = await openRag();
+
+    expect(list.selectedOptions[0]).toHaveTextContent(en.rag.noStatus);
+    expect(comment).toHaveValue('');
+    expect(within(row).getByRole('rowheader')).toHaveTextContent('RAG status · Last meeting: Red');
+  });
+
+  it('No Status list', async () => {
+    const { list, row } = await openRag(ragTile());
+
+    expect(within(row).getAllByRole('combobox')).toEqual([list]);
+    expect(within(row).queryByRole('textbox', { name: /^Value/ })).not.toBeInTheDocument();
+    expect(
+      within(list)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([en.rag.noStatus, en.status.green, en.status.amber, en.status.red]);
+    const [value, status] = within(row).getAllByRole('cell');
+    expect(value).toContainElement(list);
+    expect(status).toHaveTextContent(/^Amber$/);
+  });
+
+  it('Red waits for its comment', async () => {
+    const { user, list, comment } = await openRag();
+
+    await user.selectOptions(list, 'Red');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await user.tab();
+
+    expect(writesOf(fetchMock)).toEqual([]);
+    expect(screen.getByRole('alert')).toHaveTextContent(WAITING);
+    expect(comment).toBeInvalid();
+    expect(comment).toHaveAccessibleDescription(expect.stringContaining(WAITING));
+  });
+
+  it('The comment completes it', async () => {
+    const { user, list, comment } = await openRag();
+    await user.selectOptions(list, 'Red');
+    await user.tab();
+    expect(comment).toHaveFocus();
+
+    await user.type(comment, 'Supplier is two weeks late');
+    await user.tab();
+
+    expect(lastWrite()).toEqual({
+      url: URL,
+      body: {
+        value: null,
+        manual_status: null,
+        rag: 'red',
+        comment: 'Supplier is two weeks late',
+      },
+    });
+    expect(writesOf(fetchMock)).toHaveLength(1);
+    expect(await screen.findByText(en.recording.saved)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('holds a recorded red whose comment is emptied, until it is back', async () => {
+    const { user, comment } = await openRag(
+      ragTile({ rag: 'red', status: 'red', comment: 'Late' }),
+    );
+
+    await user.clear(comment);
+    await user.tab();
+    expect(writesOf(fetchMock)).toEqual([]);
+    expect(screen.getByRole('alert')).toHaveTextContent(WAITING);
+
+    // As recorded again: there is nothing to send and nothing to say.
+    await user.type(comment, 'Late');
+    await user.tab();
+    expect(writesOf(fetchMock)).toEqual([]);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('does not say "Saved" beside a red that waits when an earlier save finishes', async () => {
+    const { user, list } = await openRag();
+    let finish = () => {};
+    const served = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init: RequestInit = {}) =>
+      init.method === 'PUT'
+        ? new Promise((resolve) => {
+            finish = () => resolve(jsonResponse({}));
+          })
+        : served(url, init),
+    );
+    await user.selectOptions(list, 'Green');
+    await user.tab();
+    await user.selectOptions(list, 'Red');
+    await user.tab();
+    const reads = fetchMock.mock.calls.length;
+
+    finish();
+
+    // The board is read again once the save has finished.
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(reads));
+    expect(screen.getByRole('alert')).toHaveTextContent(WAITING);
+    expect(screen.queryByText(en.recording.saved)).not.toBeInTheDocument();
+  });
+
+  it('clears a status with its comment', async () => {
+    const { user, list, comment } = await openRag();
+    await user.selectOptions(list, 'Green');
+    await user.tab();
+    fixtures.boards['m-2026-10-14'] = board('2026-10-14', {
+      metrics: [ragTile({ rag: 'green', status: 'green', comment: null })],
+    });
+    await user.type(comment, 'On track');
+    await user.tab();
+    await user.clear(comment);
+    await user.selectOptions(list, en.rag.noStatus);
+    await user.tab();
+
+    expect(lastWrite().body).toEqual({
+      value: null,
+      manual_status: null,
+      rag: null,
+      comment: null,
+    });
+  });
+
+  it('The meaning is shown while recording', async () => {
+    const meaning = 'At risk, the team can recover it';
+    const { user, list } = await openRag(
+      unrecorded({
+        metric: ragDefinition({ metric_type: { ...RAG_TYPE, amber_meaning: meaning } }),
+      }),
+    );
+    expect(screen.queryByText(new RegExp(meaning))).not.toBeInTheDocument();
+
+    await user.selectOptions(list, 'Amber');
+
+    const note = screen.getByText(new RegExp(meaning));
+    expect(note.closest('td')).toHaveAttribute('colspan', '5');
+    expect(list).toHaveAccessibleDescription(`Amber: ${meaning}`);
+    // It informs, and is nothing to put right.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('A colour without a meaning', async () => {
+    const { user, list } = await openRag();
+    const rows = screen.getAllByRole('row').length;
+
+    await user.selectOptions(list, 'Green');
+
+    expect(screen.getAllByRole('row')).toHaveLength(rows);
+    expect(list).not.toHaveAccessibleDescription();
+  });
+
+  it('is corrected by an administrator with the reason', async () => {
+    fixtures.boards['m-2026-09-30'] = board('2026-09-30', {
+      metrics: [ragTile({ rag: 'green', status: 'green', comment: null })],
+    });
+    const user = await openRecording(
+      'en',
+      { email: ADMIN, isAdmin: true },
+      'm-2026-09-30',
+      en.board.correct,
+    );
+    await user.type(screen.getByLabelText(en.recording.reasonLabel), 'Reported too late');
+    await user.selectOptions(screen.getByRole('combobox', { name: NAME }), 'Amber');
+    await user.type(screen.getByRole('textbox', { name: 'Comment: Health' }), 'Slipping');
+    await user.tab();
+
+    expect(writesOf(fetchMock)).toHaveLength(1);
+    expect(lastWrite().body).toEqual({
+      value: null,
+      manual_status: null,
+      rag: 'amber',
+      comment: 'Slipping',
+      reason: 'Reported too late',
+    });
+  });
+
+  it('reads in words at a frozen meeting', async () => {
+    await renderWithLanguage(
+      <RecordingView
+        teamId={TEAM_ID}
+        mode="readOnly"
+        board={board('2026-09-30', { metrics: [ragTile()] })}
+      />,
+      'pl',
+    );
+
+    const [value, status] = within(screen.getByRole('row', { name: /Health/ })).getAllByRole(
+      'cell',
+    );
+    expect(value).toHaveTextContent(pl.status.amber);
+    expect(status).toHaveTextContent(pl.status.amber);
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
 });
 

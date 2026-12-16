@@ -12,12 +12,19 @@ import meetingStyles from '../meetings/meetings.module.css';
 import styles from './metrics.module.css';
 
 /** What the threshold editors need to know about a metric, wherever it is defined. */
-interface ThresholdSubject {
+export interface ThresholdSubject {
   id: string;
   name: string;
   unit: string;
   decimals: number;
   direction: Direction;
+}
+
+/** Whether a metric is judged by thresholds at all: a RAG one has no direction and takes none. */
+export function takesThreshold<T extends { direction: Direction | null }>(
+  metric: T,
+): metric is T & { direction: Direction } {
+  return metric.direction !== null;
 }
 
 type BoundField = 'green' | 'amber' | 'green_lo' | 'green_hi' | 'amber_lo' | 'amber_hi';

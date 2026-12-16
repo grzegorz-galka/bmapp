@@ -17,7 +17,13 @@ export const DIRECTIONS: readonly Direction[] = [
   'within_band',
 ];
 
-/** A colour a member may set by hand. */
+/**
+ * What a metric's values are: a number, or a RAG status, which is red, amber
+ * or green itself and has no unit, direction or threshold.
+ */
+export type ValueDomain = 'number' | 'rag';
+
+/** A colour a member may set by hand over a number, and a RAG metric's value. */
 export type Colour = 'green' | 'amber' | 'red';
 export const COLOURS: readonly Colour[] = ['green', 'amber', 'red'];
 
@@ -58,9 +64,24 @@ export interface Threshold extends Bounds {
  * unit, decimals, direction and thresholds are the type's and read-only on the
  * board; its name and placement stay its own.
  */
-export interface LinkedMetricType {
+export interface LinkedMetricType extends ColourMeanings {
   id: string;
   name: string;
+}
+
+/** What each colour of a RAG type means, as an administrator wrote it, or null. */
+export interface ColourMeanings {
+  green_meaning: string | null;
+  amber_meaning: string | null;
+  red_meaning: string | null;
+}
+
+/** What a colour means under a type, or null when the type does not say. */
+export function meaningOf(
+  type: ColourMeanings | null,
+  colour: Colour | null | undefined,
+): string | null {
+  return type && colour ? type[`${colour}_meaning`] : null;
 }
 
 /** One of a board's own groups of metrics, named and ordered on that board. */
@@ -161,7 +182,10 @@ export interface MetricDefinition extends MetricParent {
   name: string;
   unit: string;
   decimals: number;
-  direction: Direction;
+  /** Its type's when it is linked to one; a RAG metric always is. */
+  value_domain: ValueDomain;
+  /** Null exactly for a RAG metric. */
+  direction: Direction | null;
   /** The board's group it sits in, or none: then it is shown among the ungrouped. */
   group: MetricGroup | null;
   /** Its place within its group, or among the ungrouped. */
@@ -256,10 +280,14 @@ export interface ThresholdCreate {
   amber_hi?: string;
 }
 
-/** What is recorded for a metric at a meeting. All three are sent every time. */
+/**
+ * What is recorded for a metric at a meeting, sent whole every time: a number
+ * and a colour set by hand, or for a RAG metric `rag` with both of them null.
+ */
 export interface MetricValueWrite {
   value: string | null;
   manual_status: Colour | null;
+  rag?: Colour | null;
   comment: string | null;
   /** Only read for an administrator's correction at a frozen meeting. */
   reason?: string;
@@ -270,6 +298,7 @@ export interface MetricValue {
   meeting_id: string;
   value: string | null;
   manual_status: Colour | null;
+  rag: Colour | null;
   comment: string | null;
   status: Status;
   set_by_hand: boolean;
@@ -282,6 +311,7 @@ export interface SparklinePoint {
   meeting_id: string;
   date: string;
   value: string | null;
+  rag: Colour | null;
   status: Status;
 }
 
@@ -289,17 +319,22 @@ export interface BoardMetric {
   metric: MetricDefinition;
   threshold: Threshold | null;
   value: string | null;
+  /** A RAG metric's value; its number, changes and threshold are then null. */
+  rag: Colour | null;
   status: Status;
   set_by_hand: boolean;
   comment: string | null;
   manual_status: Colour | null;
   previous: string | null;
   change: string | null;
-  /** True or false for a one-sided metric; null for a band, or with no change. */
+  /** A RAG metric's value at the team's previous meeting. */
+  previous_rag: Colour | null;
+  /** True or false for a one-sided or RAG metric; null for a band, or with no change. */
   improvement: boolean | null;
   /** The number at the team's meeting four meetings before this one, and the change since. */
   previous_4: string | null;
   change_4: string | null;
+  previous_4_rag: Colour | null;
   improvement_4: boolean | null;
   sparkline: SparklinePoint[];
 }
@@ -345,6 +380,7 @@ export interface TrendPoint {
   meeting_id: string;
   date: string;
   value: string | null;
+  rag: Colour | null;
   status: Status;
   set_by_hand: boolean;
   manual_status: Colour | null;
@@ -357,9 +393,11 @@ export interface Correction {
   meeting_id: string;
   old_value: string | null;
   old_manual_status: Colour | null;
+  old_rag: Colour | null;
   old_comment: string | null;
   new_value: string | null;
   new_manual_status: Colour | null;
+  new_rag: Colour | null;
   new_comment: string | null;
   reason: string;
   corrected_by_email: string;

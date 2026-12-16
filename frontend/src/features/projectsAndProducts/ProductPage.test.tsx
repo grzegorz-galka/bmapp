@@ -29,16 +29,21 @@ const PRODUCT: Product = {
   active: true,
 };
 
+/** A type that says nothing of its colours, as every number type does. */
+const NO_MEANINGS = { green_meaning: null, amber_meaning: null, red_meaning: null };
+
 function metricType(overrides: Partial<MetricType>): MetricType {
   return {
     id: 'type-nps',
     name: 'NPS',
     unit: '',
     decimals: 0,
+    value_domain: 'number',
     direction: 'higher_is_better',
     retired: false,
     threshold: null,
     linked_metrics: 0,
+    ...NO_MEANINGS,
     ...overrides,
   };
 }
@@ -52,10 +57,11 @@ const TYPES = [
 const NPS: Metric = {
   id: 'metric-nps',
   team_id: TEAM_ID,
-  metric_type: { id: 'type-nps', name: 'NPS' },
+  metric_type: { id: 'type-nps', name: 'NPS', ...NO_MEANINGS },
   name: 'NPS',
   unit: '',
   decimals: 0,
+  value_domain: 'number',
   direction: 'higher_is_better',
   group: null,
   position: 0,

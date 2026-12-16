@@ -13,6 +13,7 @@ import { useHere } from '../../components/origin';
 import { useAuth } from '../auth/AuthProvider';
 import { useIsAdmin } from '../auth/useCurrentUser';
 import { useMeetings } from '../meetings/useMeetings';
+import { describeValue } from '../metrics/display';
 import { useMetrics } from '../metrics/useMetrics';
 import { teamAuthority } from '../teams/teamAuthority';
 import { useTeam } from '../teams/useTeams';
@@ -22,7 +23,7 @@ import { organizationToday } from './organizationDate';
 import { ReadinessPanel, showsReadiness } from './ReadinessPanel';
 import { RecordingView, type RecordingMode } from './RecordingView';
 import { Sparkline } from './Sparkline';
-import { ChangeIndicator, TileBadge } from './TileMarks';
+import { ChangeIndicator, RagChangeIndicator, TileBadge } from './TileMarks';
 import { useBoard } from './useBoard';
 import { PulseView } from './pulse/PulseView';
 import { usePulse } from './pulse/usePulse';
@@ -527,7 +528,7 @@ function Tile({
   const { t } = useTranslation();
   const format = useFormat();
   const { metric } = entry;
-  const show = (value: string | null) => format.metricValue(value, metric.decimals, metric.unit);
+  const rag = metric.value_domain === 'rag';
   const label = metricLabel(metric);
 
   return (
@@ -538,20 +539,39 @@ function Tile({
         </div>
         <TileBadge entry={entry} />
       </div>
-      <p className={styles.tileValue}>{show(entry.value)}</p>
+      <p className={styles.tileValue}>{describeValue(t, format, metric, entry)}</p>
       <p className={styles.indicators}>
-        <ChangeIndicator
-          change={entry.change}
-          improvement={entry.improvement}
-          since="previous"
-          metric={metric}
-        />
-        <ChangeIndicator
-          change={entry.change_4}
-          improvement={entry.improvement_4}
-          since="four"
-          metric={metric}
-        />
+        {rag ? (
+          <>
+            <RagChangeIndicator
+              current={entry.rag}
+              earlier={entry.previous_rag}
+              improvement={entry.improvement}
+              since="previous"
+            />
+            <RagChangeIndicator
+              current={entry.rag}
+              earlier={entry.previous_4_rag}
+              improvement={entry.improvement_4}
+              since="four"
+            />
+          </>
+        ) : (
+          <>
+            <ChangeIndicator
+              change={entry.change}
+              improvement={entry.improvement}
+              since="previous"
+              metric={metric}
+            />
+            <ChangeIndicator
+              change={entry.change_4}
+              improvement={entry.improvement_4}
+              since="four"
+              metric={metric}
+            />
+          </>
+        )}
       </p>
       {entry.comment && <p className={styles.tileComment}>{entry.comment}</p>}
       <Sparkline name={label} points={entry.sparkline} />

@@ -6,7 +6,14 @@
  */
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import type { Bounds, MetricDefinition, Status, Threshold } from '../../api/metrics';
+import type {
+  Bounds,
+  Colour,
+  Direction,
+  MetricDefinition,
+  Status,
+  Threshold,
+} from '../../api/metrics';
 import { useFormat } from '../../i18n/format';
 import styles from './display.module.css';
 
@@ -20,6 +27,26 @@ export function statusColour(status: Status): string | undefined {
     : undefined;
 }
 
+/** Which way a metric's numbers get better, or that it holds a RAG status and has no way. */
+export function describeDirection(t: TFunction, direction: Direction | null): string {
+  return direction === null ? t('rag.kind') : t(`direction.${direction}`);
+}
+
+/**
+ * What is recorded for a metric, as it reads in the active language: a number
+ * with its unit, a RAG status in words, or a dash for neither.
+ */
+export function describeValue(
+  t: TFunction,
+  format: Format,
+  metric: Pick<Formatted, 'decimals' | 'unit'>,
+  entry: { value: string | null; rag: Colour | null },
+): string {
+  return entry.rag
+    ? t(`status.${entry.rag}`)
+    : format.metricValue(entry.value, metric.decimals, metric.unit);
+}
+
 /** What a threshold reads from: boundaries, and a target value with tolerances where it has one. */
 type Readable = Bounds & Partial<Pick<Threshold, 'target_value' | 'green_pct' | 'amber_pct'>>;
 
@@ -28,7 +55,7 @@ type Readable = Bounds & Partial<Pick<Threshold, 'target_value' | 'green_pct' | 
  * tolerances reads as those - "Target value 72.3 % · green ±5% · amber ±10%",
  * signed by the side that is worse. Anything else, a version recorded before
  * target values or one whose target value is 0, reads as its boundaries:
- * "Green from 95 %, amber from 85 %".
+ * "Green from 95 %, amber from 85 %". A RAG metric takes none and says what it is.
  */
 export function describeThreshold(
   t: TFunction,
@@ -36,6 +63,7 @@ export function describeThreshold(
   metric: Formatted,
   threshold: Readable | null,
 ): string {
+  if (metric.direction === null) return t('rag.kind');
   if (!threshold) return t('threshold.none');
   const { target_value: target, green_pct: green, amber_pct: amber } = threshold;
   if (target != null && green != null && amber != null) {
@@ -48,7 +76,7 @@ export function describeThreshold(
       amber: format.exactDecimal(amber),
     });
   }
-  return describeBounds(t, metric, threshold, (value) =>
+  return describeBounds(t, { direction: metric.direction }, threshold, (value) =>
     format.metricValue(value, metric.decimals, metric.unit),
   );
 }
@@ -65,6 +93,7 @@ export function describeTarget(
   metric: Formatted,
   threshold: Readable | null,
 ): string {
+  if (metric.direction === null) return t('rag.kind');
   if (!threshold) return t('threshold.none');
   const number = (value: string | null) =>
     value === null ? '—' : format.exactDecimal(value, metric.decimals);
@@ -89,7 +118,7 @@ export function describeTarget(
 /** Boundaries in the metric's terms, each number written by `show`. */
 export function describeBounds(
   t: TFunction,
-  metric: Pick<Formatted, 'direction'>,
+  metric: { direction: Direction },
   bounds: Bounds,
   show: (value: string | null) => string,
 ): string {

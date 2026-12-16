@@ -13,7 +13,7 @@ from app.core.exceptions import (
     ThresholdShapeError,
     ThresholdToleranceNegativeError,
 )
-from app.core.metric_enums import Colour, DerivationKind, Direction
+from app.core.metric_enums import Colour, DerivationKind, Direction, ValueDomain
 from app.main import _validation_code
 from app.schemas import (
     DerivedValue,
@@ -97,6 +97,20 @@ def test_unknown_direction() -> None:
     )
 
 
+def test_a_rag_metric_is_not_asked_for_a_direction() -> None:
+    """The service refuses it for its missing type instead."""
+    metric = MetricCreate(name="Health", value_domain=ValueDomain.RAG)
+
+    assert (metric.value_domain, metric.direction) == (ValueDomain.RAG, None)
+
+
+def test_a_value_domain_is_one_of_the_two() -> None:
+    assert _published_code(MetricCreate, **_metric(value_domain="yes_no")) == (
+        ("value_domain",),
+        "request.invalid_field",
+    )
+
+
 def test_neither_a_direction_nor_a_type() -> None:
     assert _published_code(MetricCreate, name="Revenue") == (
         ("direction",),
@@ -158,7 +172,9 @@ def test_a_change_validates_like_an_addition() -> None:
     assert _published_code(MetricChange, name=" ") == (("name",), "metric_name.blank")
 
 
-@pytest.mark.parametrize("field", ["name", "unit", "decimals", "direction", "retired", "hidden"])
+@pytest.mark.parametrize(
+    "field", ["name", "unit", "decimals", "direction", "retired", "hidden", "value_domain"]
+)
 def test_a_property_that_always_has_a_value_cannot_be_cleared(field: str) -> None:
     assert _published_code(MetricChange, **{field: None}) == ((field,), "request.invalid_field")
 
@@ -265,6 +281,7 @@ def _definition(**fields: Any) -> dict[str, Any]:
         "name": "Revenue",
         "unit": "",
         "decimals": 0,
+        "value_domain": "number",
         "direction": "higher_is_better",
         "group": None,
         "position": 0,
@@ -279,7 +296,13 @@ def _definition(**fields: Any) -> dict[str, Any]:
 
 
 def test_a_metric_on_a_board_reads_its_type_or_none() -> None:
-    linked = {"id": TYPE, "name": "Availability"}
+    linked = {
+        "id": TYPE,
+        "name": "Availability",
+        "green_meaning": None,
+        "amber_meaning": None,
+        "red_meaning": None,
+    }
 
     assert MetricDefinitionRead.model_validate(_definition()).metric_type is None
     read = MetricDefinitionRead.model_validate(_definition(metric_type=linked))
@@ -329,6 +352,31 @@ def test_a_metric_type_is_validated_like_a_board_metric() -> None:
     )
 
 
+def test_a_rag_type_needs_no_direction_and_a_number_does() -> None:
+    rag = MetricTypeCreate(name="Delivery confidence", value_domain=ValueDomain.RAG)
+
+    assert (rag.value_domain, rag.direction, rag.unit) == (ValueDomain.RAG, None, "")
+    assert _published_code(MetricTypeCreate, name="Availability") == (
+        ("direction",),
+        "request.invalid_field",
+    )
+
+
+@pytest.mark.parametrize("field", ["green_meaning", "amber_meaning", "red_meaning"])
+def test_a_colours_meaning_is_trimmed_and_bounded(field: str) -> None:
+    def meaning(text: str | None) -> object:
+        return getattr(MetricTypeChange(**{field: text}), field)  # type: ignore[arg-type]
+
+    assert meaning("  At risk ") == "At risk"
+    assert meaning("x" * 200) == "x" * 200
+    assert meaning("   ") is None
+    assert meaning(None) is None
+    assert _published_code(MetricTypeChange, **{field: "x" * 201}) == (
+        (field,),
+        "metric_type_meaning.too_long",
+    )
+
+
 def test_a_metric_type_has_no_placement_to_set() -> None:
     assert {"group_id", "position", "owner_employee_id", "hidden"}.isdisjoint(
         MetricTypeCreate.model_fields
@@ -336,7 +384,10 @@ def test_a_metric_type_has_no_placement_to_set() -> None:
     assert "owner_employee_id" not in MetricTypeChange.model_fields
 
 
-@pytest.mark.parametrize("field", ["name", "unit", "decimals", "direction", "retired"])
+@pytest.mark.parametrize(
+    "field",
+    ["name", "unit", "decimals", "direction", "value_domain", "retired"],
+)
 def test_a_metric_type_property_cannot_be_cleared(field: str) -> None:
     assert _published_code(MetricTypeChange, **{field: None}) == (
         (field,),
@@ -350,7 +401,11 @@ def test_a_metric_type_reads_its_threshold_and_linked_metrics() -> None:
         name="Availability",
         unit="%",
         decimals=1,
+        value_domain=ValueDomain.NUMBER,
         direction=Direction.HIGHER_IS_BETTER,
+        green_meaning=None,
+        amber_meaning=None,
+        red_meaning=None,
         retired=False,
         threshold=None,
         linked_metrics=3,
@@ -361,7 +416,11 @@ def test_a_metric_type_reads_its_threshold_and_linked_metrics() -> None:
         "name",
         "unit",
         "decimals",
+        "value_domain",
         "direction",
+        "green_meaning",
+        "amber_meaning",
+        "red_meaning",
         "retired",
         "threshold",
         "linked_metrics",
@@ -651,6 +710,19 @@ def test_a_colour_set_by_hand_without_a_comment() -> None:
         assert _published_code(
             MetricValueWrite, **_value(manual_status="red", comment=comment)
         ) == (("comment",), "metric_value.comment_required")
+
+
+@pytest.mark.parametrize("colour", [Colour.AMBER, Colour.RED])
+def test_a_rag_value_of_red_or_amber_without_a_comment(colour: Colour) -> None:
+    assert _published_code(
+        MetricValueWrite, value=None, manual_status=None, rag=colour, comment="  "
+    ) == (("comment",), "metric_value.comment_required")
+
+
+def test_a_rag_value_of_green_needs_no_comment() -> None:
+    written = MetricValueWrite(value=None, manual_status=None, rag=Colour.GREEN, comment=None)
+
+    assert (written.rag, written.comment) == (Colour.GREEN, None)
 
 
 def test_a_colour_set_by_hand_without_a_number() -> None:

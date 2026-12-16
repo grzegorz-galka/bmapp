@@ -6,7 +6,7 @@ Tells a team, before a board meeting starts, which metric values and pulse answe
 
 ### Requirement: Who still owes data for a meeting
 
-The system SHALL count as owing data for a meeting every owner of an active metric that has no number recorded there, and every current member of the team who has not answered its pulse check. Each person SHALL count once, however many gaps they leave. A metric without an owner SHALL leave a gap but add no one.
+The system SHALL count as owing data for a meeting every owner of an active metric that has no value recorded there, a number or for a RAG metric its RAG value, and every current member of the team who has not answered its pulse check. Each person SHALL count once, however many gaps they leave. A metric without an owner SHALL leave a gap but add no one.
 
 #### Scenario: A person with two gaps counts once
 
@@ -28,6 +28,11 @@ The system SHALL count as owing data for a meeting every owner of an active metr
 - **WHEN** a member who never answered a meeting's pulse check is removed from the team
 - **THEN** they no longer owe data for that meeting unless they own a metric still missing there
 
+#### Scenario: A RAG metric is owed until it has a status
+
+- **WHEN** the only gap at a meeting is a RAG metric owned by anna@example.com, who has answered its pulse check
+- **THEN** one person owes data for it, and nobody does once a RAG value is recorded
+
 ### Requirement: A meeting's board reports how many owe data
 
 The system SHALL return, with a meeting's board and to every viewer who may read the board, how many people owe data for that meeting. The figure SHALL equal the one the dashboard reports for the same meeting.
@@ -44,7 +49,7 @@ The system SHALL return, with a meeting's board and to every viewer who may read
 
 ### Requirement: The readiness panel
 
-The system SHALL show, on a team's board, a readiness panel for the meeting shown when that meeting still takes values and is dated today or later. It SHALL be shown collapsed, its heading alone, unless the board was opened from the panel's own address; the viewer SHALL be able to expand and collapse it. Expanded, it SHALL list the metrics still without a number, each with its owner's display name or "no owner", and the members who have not answered the pulse check by display name, and state how many people owe data. Its text SHALL be in the active language.
+The system SHALL show, on a team's board, a readiness panel for the meeting shown when that meeting still takes values and is dated today or later. It SHALL be shown collapsed, its heading alone, unless the board was opened from the panel's own address; the viewer SHALL be able to expand and collapse it. Expanded, it SHALL list the metrics still without a recorded value, each with its owner's display name or "no owner", and the members who have not answered the pulse check by display name, and state how many people owe data. Its text SHALL be in the active language.
 
 #### Scenario: The panel is collapsed by default
 

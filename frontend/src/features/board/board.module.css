@@ -159,7 +159,8 @@
 }
 
 /*
- * A <button>, so a press or a tap opens its tooltip, but drawn as the status
+ * A <button>, so a press or a tap opens its tooltip - a <span> for a RAG metric
+ * with nothing to explain - but drawn as the status
  * mark it is, not as an action: everything a button brings is set here, and
  * nothing comes from controls.module.css.
  */
@@ -345,7 +346,7 @@
   margin: 0;
 }
 
-/* The numbers a derived value used, then why it could not be saved. */
+/* A note - the numbers a derived value used, what a RAG status means - then what is wrong. */
 .messageRow p + p {
   margin-top: var(--sp-1);
 }
@@ -368,12 +369,13 @@
   white-space: nowrap;
 }
 
-.derivedNote {
+.messageNote {
   font-size: var(--fs-sm);
   color: var(--ink-2);
 }
 
-/* The colour set by hand, as a list of four, with the computed status under it. */
+/* The colour set by hand, as a list of four, with the computed status under it.
+ * A RAG metric's row has the status alone: its list is the value. */
 .statusField {
   display: flex;
   flex-direction: column;

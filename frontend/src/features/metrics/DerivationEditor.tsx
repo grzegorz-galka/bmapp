@@ -342,8 +342,10 @@ function SourceRow({
     ...all.filter((team) => team.id === teamId),
     ...all.filter((team) => team.id !== teamId),
   ];
+  // A RAG metric has no number to derive from.
   const candidates = (metrics.data ?? []).filter(
-    (metric) => !(source.team_id === teamId && metric.id === metricId),
+    (metric) =>
+      metric.value_domain === 'number' && !(source.team_id === teamId && metric.id === metricId),
   );
   const index = position - 1;
 

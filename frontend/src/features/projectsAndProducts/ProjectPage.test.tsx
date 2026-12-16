@@ -15,7 +15,15 @@ import { en } from '../../i18n/en';
 import type { Metric, MetricTrend, Threshold, TrendPoint } from '../../api/metrics';
 import type { MetricType } from '../../api/metricTypes';
 import type { Project } from '../../api/projects';
-import { jsonResponse, LEADER, MEMBER, TEAM, TEAM_ID } from '../board/boardFixture';
+import {
+  jsonResponse,
+  LEADER,
+  MEMBER,
+  RAG_TYPE,
+  ragDefinition,
+  TEAM,
+  TEAM_ID,
+} from '../board/boardFixture';
 
 const PROJECT: Project = {
   id: 'prj-42',
@@ -56,6 +64,7 @@ function metric(overrides: Partial<Metric> = {}): Metric {
     name: 'Budget consumed',
     unit: '%',
     decimals: 0,
+    value_domain: 'number',
     direction: 'lower_is_better',
     group: null,
     position: 0,
@@ -75,6 +84,7 @@ function point(date: string, value: string | null): TrendPoint {
     meeting_id: `m-${date}`,
     date,
     value,
+    rag: null,
     status: value === null ? 'no_data' : 'green',
     set_by_hand: false,
     manual_status: null,
@@ -101,13 +111,37 @@ const SCOPE_TYPE: MetricType = {
   name: 'Scope change',
   unit: '%',
   decimals: 1,
+  value_domain: 'number',
   direction: 'lower_is_better',
   retired: false,
   threshold: null,
   linked_metrics: 0,
+  green_meaning: null,
+  amber_meaning: null,
+  red_meaning: null,
 };
 
+const RAG_CATALOGUE_TYPE: MetricType = {
+  ...SCOPE_TYPE,
+  ...RAG_TYPE,
+  unit: '',
+  decimals: 0,
+  value_domain: 'rag',
+  direction: null,
+};
+
+/** The project's metric "Health", whose value is a RAG status. */
+function health(overrides: Partial<Metric> = {}): Metric {
+  return {
+    ...ragDefinition({ project: PARENT, hidden: true, group: null }),
+    team_id: TEAM_ID,
+    threshold: null,
+    ...overrides,
+  };
+}
+
 const fetchMock = vi.fn();
+let healthPoints: TrendPoint[];
 let project: Project;
 let metrics: Metric[];
 
@@ -121,6 +155,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
   fetchMock.mockReset();
   project = PROJECT;
+  healthPoints = [];
   metrics = [
     metric(),
     // Another project's metric and one of the board's own: not this page's.
@@ -130,16 +165,25 @@ beforeEach(() => {
   fetchMock.mockImplementation((url: string, init: RequestInit = {}) => {
     if ((init.method ?? 'GET') !== 'GET') {
       const body = JSON.parse(String(init.body)) as { metric_type_id?: string };
+      if (body.metric_type_id === RAG_TYPE.id) {
+        metrics = [...metrics, health()];
+        return Promise.resolve(jsonResponse(health(), 201));
+      }
       const created = metric({
         id: 'metric-scope',
         name: 'Scope change',
         unit: body.metric_type_id ? '%' : '',
         direction: body.metric_type_id ? 'lower_is_better' : 'higher_is_better',
-        metric_type: body.metric_type_id ? { id: SCOPE_TYPE.id, name: SCOPE_TYPE.name } : null,
+        metric_type: body.metric_type_id ? SCOPE_TYPE : null,
         threshold: null,
       });
       metrics = [...metrics, created];
       return Promise.resolve(jsonResponse(created, 201));
+    }
+    if (url.endsWith('/trend') && url.includes('metric-health')) {
+      return Promise.resolve(
+        jsonResponse({ metric: health(), points: healthPoints, corrections: [] }),
+      );
     }
     if (url.endsWith('/trend')) {
       return Promise.resolve(
@@ -148,7 +192,8 @@ beforeEach(() => {
     }
     if (url.endsWith('/thresholds')) return Promise.resolve(jsonResponse([THRESHOLD]));
     if (url.endsWith('/metric-groups')) return Promise.resolve(jsonResponse([]));
-    if (url.endsWith('/metric-types')) return Promise.resolve(jsonResponse([SCOPE_TYPE]));
+    if (url.endsWith('/metric-types'))
+      return Promise.resolve(jsonResponse([SCOPE_TYPE, RAG_CATALOGUE_TYPE]));
     if (url.endsWith('/metrics')) return Promise.resolve(jsonResponse(metrics));
     if (url.endsWith(`/projects/${PROJECT.id}`)) return Promise.resolve(jsonResponse(project));
     return Promise.resolve(jsonResponse(TEAM));
@@ -359,5 +404,66 @@ describe("a project's page", () => {
     expect(
       within(row).queryByRole('button', { name: /^Retire|^Bring back/ }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("a project's page shows a RAG status", () => {
+  it('The latest status is shown', async () => {
+    metrics = [health()];
+    healthPoints = [
+      { ...point('2026-10-14', null), rag: 'red', status: 'red', threshold: null },
+      { ...point('2026-10-21', null), rag: 'amber', status: 'amber', threshold: null },
+      // The coming meeting, nothing recorded yet.
+      { ...point('2026-10-28', null), threshold: null },
+    ];
+    await renderProject();
+
+    const row = within(metricList()).getByRole('listitem');
+    const latest = await within(row).findByRole('group', {
+      name: 'Latest value, meeting on Wed, 21 Oct 2026',
+    });
+    expect(latest).toHaveTextContent(/^Amber$/);
+    expect(within(latest).getByText('Amber')).toHaveStyle({ color: 'var(--status-amber)' });
+    expect(row).toHaveTextContent(en.rag.kind);
+    expect(
+      within(row)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual([en.metrics.edit, en.metrics.retire, en.metrics.delete]);
+  });
+
+  it("A RAG metric is added on the project's page", async () => {
+    metrics = [];
+    const user = userEvent.setup();
+    await renderProject();
+
+    await user.click(screen.getByRole('button', { name: en.projectsAndProducts.detail.addMetric }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(await dialog.findByRole('radio', { name: 'RAG Status' }));
+    await user.click(dialog.getByRole('button', { name: en.createMetric.next }));
+    for (const label of [
+      en.metrics.unitLabel,
+      en.metrics.decimalsLabel,
+      en.metrics.directionLabel,
+    ]) {
+      expect(dialog.queryByLabelText(label)).not.toBeInTheDocument();
+    }
+    const name = dialog.getByLabelText(en.metrics.nameLabel);
+    await user.clear(name);
+    await user.type(name, 'Health');
+    await user.click(dialog.getByRole('button', { name: en.metrics.add }));
+
+    expect(JSON.parse(String(writes()[0]![1].body))).toEqual({
+      metric_type_id: RAG_TYPE.id,
+      name: 'Health',
+      project_id: PROJECT.id,
+      group_id: null,
+      owner_employee_id: null,
+      hidden: true,
+    });
+    const row = (await screen.findByText('Health')).closest('li')!;
+    expect(row).toHaveTextContent(en.projectsAndProducts.common.notOnBoard);
+    expect(await within(row).findByText(en.projectsAndProducts.detail.noValue)).toBeInTheDocument();
+    expect(row).not.toHaveTextContent(/threshold/i);
   });
 });

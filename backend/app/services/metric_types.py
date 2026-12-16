@@ -18,9 +18,14 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import (
     DuplicateMetricTypeNameError,
     MetricDirectionImmutableError,
+    MetricDomainImmutableError,
     MetricTypeInUseError,
+    MetricTypeMeaningNotRagError,
     MetricTypeNotFoundError,
+    MetricTypeRagDefinitionError,
+    ThresholdRagTypeError,
 )
+from app.core.metric_enums import ValueDomain
 from app.models import Metric, MetricThreshold, MetricType
 from app.schemas.metric import (
     MetricTypeChange,
@@ -48,11 +53,18 @@ class MetricTypeEntry:
 
 def add_metric_type(session: Session, payload: MetricTypeCreate, actor_email: str) -> MetricType:
     """Add a type to the catalogue, with no threshold, not retired and linked to nothing."""
+    _refuse_the_other_domains_fields(
+        payload.value_domain, payload.model_dump(exclude_unset=True), changing=False
+    )
     metric_type = MetricType(
         name=payload.name,
         unit=payload.unit,
         decimals=payload.decimals,
+        value_domain=payload.value_domain,
         direction=payload.direction,
+        green_meaning=payload.green_meaning,
+        amber_meaning=payload.amber_meaning,
+        red_meaning=payload.red_meaning,
         retired=False,
     )
     session.add(metric_type)
@@ -102,7 +114,7 @@ def get_metric_type(session: Session, metric_type_id: uuid.UUID) -> MetricType:
 def change_metric_type(
     session: Session, metric_type_id: uuid.UUID, payload: MetricTypeChange, actor_email: str
 ) -> MetricType:
-    """Change a type's name, unit or decimals, retire it or bring it back.
+    """Change a type's name, unit, decimals or colours' meanings, retire it or bring it back.
 
     Only the keys the request carried change. A new unit or decimals reaches
     every linked metric through `fk_metrics_type_definition`, in the same
@@ -110,6 +122,9 @@ def change_metric_type(
     """
     metric_type = get_metric_type(session, metric_type_id)
     changes = payload.model_dump(exclude_unset=True)
+    if changes.pop("value_domain", metric_type.value_domain) != metric_type.value_domain:
+        raise MetricDomainImmutableError()
+    _refuse_the_other_domains_fields(metric_type.value_domain, changes, changing=True)
     direction = changes.pop("direction", metric_type.direction)
     if direction != metric_type.direction:
         raise MetricDirectionImmutableError()
@@ -123,6 +138,28 @@ def change_metric_type(
         event = "retired" if metric_type.retired else "brought back"
         logger.info("Metric type %s %s by %s", metric_type_id, event, actor_email)
     return metric_type
+
+
+_NUMBER_KEYS = ("unit", "decimals", "direction")
+_MEANING_KEYS = ("green_meaning", "amber_meaning", "red_meaning")
+
+
+def _refuse_the_other_domains_fields(
+    domain: ValueDomain, given: dict[str, object], *, changing: bool
+) -> None:
+    """A RAG type takes no unit, decimals or direction, and a number type no meanings.
+
+    Clearing a meaning a number type never had is no change, so it is let
+    through, as repeating a RAG type's empty unit is when it is changed.
+    """
+    if domain is ValueDomain.RAG:
+        for key in _NUMBER_KEYS:
+            if key in given and not (changing and given[key] in ("", 0)):
+                raise MetricTypeRagDefinitionError(key)
+        return
+    for key in _MEANING_KEYS:
+        if given.get(key) is not None:
+            raise MetricTypeMeaningNotRagError(key)
 
 
 def delete_metric_type(session: Session, metric_type_id: uuid.UUID, actor_email: str) -> None:
@@ -140,6 +177,8 @@ def record_type_threshold(
 ) -> ThresholdRead:
     """Add a threshold version to a type; it judges every metric linked to it."""
     metric_type = get_metric_type(session, metric_type_id)
+    if metric_type.direction is None:
+        raise ThresholdRagTypeError()
     version = new_threshold_version(metric_type.direction, payload, actor_email)
     version.metric_type_id = metric_type.id
     session.add(version)

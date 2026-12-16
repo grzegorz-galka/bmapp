@@ -14,6 +14,7 @@ import { pl } from '../../i18n/pl';
 import type { Language } from '../../i18n/languages';
 import { stubDialog } from '../auth/dialogStub';
 import type {
+  Colour,
   DerivationKind,
   DerivedValue,
   MetricDefinition,
@@ -25,6 +26,7 @@ import {
   errorResponse,
   jsonResponse,
   LEADER_NAME,
+  ragDefinition,
   serveBoard,
   TEAM_ID,
   threshold,
@@ -224,9 +226,11 @@ describe('the metric detail', () => {
           meeting_id: 'm-2026-08-26',
           old_value: '12',
           old_manual_status: null,
+          old_rag: null,
           old_comment: null,
           new_value: '13',
           new_manual_status: null,
+          new_rag: null,
           new_comment: null,
           reason: 'Late invoice booked',
           corrected_by_email: 'admin@example.com',
@@ -520,5 +524,118 @@ describe('sameDecimal', () => {
     expect(sameDecimal('-1.5', '1.5')).toBe(false);
     // Beyond a float's precision: Number would call these equal.
     expect(sameDecimal('123456789012345.000001', '123456789012345.000002')).toBe(false);
+  });
+});
+
+/* "A RAG metric's charts", from specs/rag-metrics. */
+describe("a RAG metric's detail", () => {
+  function ragTrend(...colours: (Colour | null)[]): MetricTrend {
+    return {
+      metric: ragDefinition(),
+      points: colours.map((rag, index) => ({
+        meeting_id: `m-${index}`,
+        date: `2026-09-0${index + 1}`,
+        value: null,
+        rag,
+        status: rag ?? 'no_data',
+        set_by_hand: false,
+        manual_status: null,
+        comment: null,
+        threshold: null,
+      })),
+      corrections: [],
+    };
+  }
+
+  async function openRag(trend: MetricTrend) {
+    fixtures.trend = trend;
+    await renderWithLanguage(
+      <MetricDetail teamId={TEAM_ID} metric={ragDefinition()} onClose={() => {}} />,
+      'en',
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Health' });
+    const chart = await within(dialog).findByRole('img', { name: 'Trend of Health' });
+    return { dialog, chart };
+  }
+
+  const dots = (chart: HTMLElement) =>
+    [...chart.querySelectorAll('circle')].map((dot) => ({
+      fill: dot.getAttribute('fill'),
+      y: Number(dot.getAttribute('cy')),
+    }));
+
+  it('The trend names its levels', async () => {
+    const { dialog, chart } = await openRag(ragTrend('green', 'red', 'amber'));
+
+    // Each axis name sits at the height of the point it names.
+    const names = [...chart.querySelectorAll('.recharts-yAxis-tick-labels text')].map((tick) => ({
+      name: tick.textContent,
+      y: Number(tick.getAttribute('y')),
+    }));
+    expect(names.map(({ name }) => name)).toEqual(['Red', 'Amber', 'Green']);
+    const [red, amber, green] = names.map(({ y }) => y);
+    expect(dots(chart)).toEqual([
+      { fill: 'var(--status-green)', y: green },
+      { fill: 'var(--status-red)', y: red },
+      { fill: 'var(--status-amber)', y: amber },
+    ]);
+    expect(red! - amber!).toBeCloseTo(amber! - green!);
+    expect(green!).toBeLessThan(red!);
+    // One line, its own: no threshold and no target value.
+    expect(chart.querySelectorAll('.recharts-line')).toHaveLength(1);
+    const grid = within(dialog).getByRole('table', { name: en.detail.valuesHeading });
+    expect(
+      within(grid)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => within(row).getAllByRole('cell')[0]!.textContent),
+    ).toEqual(['Amber', 'Red', 'Green']);
+    const data = within(dialog).getByRole('table', { name: en.rag.chartData });
+    expect(within(data).getAllByRole('columnheader')).toHaveLength(3);
+    expect(
+      within(dialog).queryByRole('heading', { name: en.detail.thresholdsHeading }),
+    ).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).not.toContainEqual(
+      expect.stringMatching(/thresholds$/),
+    );
+  });
+
+  it('A meeting without a value', async () => {
+    const { chart } = await openRag(ragTrend('green', 'green', null, 'red', 'red'));
+
+    expect(dots(chart)).toHaveLength(4);
+    // Nor a line across it: the path starts again after the gap.
+    const path = chart.querySelector('.recharts-line-curve')!.getAttribute('d')!;
+    expect(path.match(/M/g)).toHaveLength(2);
+  });
+
+  it('lists a correction’s statuses in words', async () => {
+    const { dialog } = await openRag({
+      ...ragTrend('amber'),
+      corrections: [
+        {
+          id: 'c-1',
+          meeting_id: 'm-0',
+          old_value: null,
+          old_manual_status: null,
+          old_rag: 'green',
+          old_comment: null,
+          new_value: null,
+          new_manual_status: null,
+          new_rag: 'amber',
+          new_comment: 'Slipping',
+          reason: 'Reported too late',
+          corrected_by_email: 'admin@example.com',
+          corrected_by_display_name: 'Admin',
+          corrected_at: '2026-09-10T09:00:00Z',
+        },
+      ],
+    });
+
+    expect(
+      within(dialog)
+        .getByText(/Reported too late/)
+        .closest('li'),
+    ).toHaveTextContent('Green → Amber');
   });
 });

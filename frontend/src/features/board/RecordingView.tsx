@@ -3,6 +3,7 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import {
   COLOURS,
+  meaningOf,
   type BoardMetric,
   type Colour,
   type DerivedValue,
@@ -12,7 +13,7 @@ import {
 import { metricLabel } from '../../api/metricLabel';
 import { describeFailure } from '../../i18n/apiErrors';
 import { useFormat } from '../../i18n/format';
-import { describeThreshold, StatusBadge } from '../metrics/display';
+import { describeThreshold, describeValue, StatusBadge } from '../metrics/display';
 import { notDerivedMessage } from './derivationMessages';
 import { groupMetrics } from './groupMetrics';
 import { useDeriveValue, useRecordValue } from './useBoard';
@@ -33,9 +34,10 @@ const COLUMNS = 5;
 
 /**
  * Every active metric at one meeting, one table row each, with fields for its
- * number, comment and a colour set by hand. A frozen meeting uses the same
- * columns, so switching between recording and reading moves nothing. Each row saves itself when a field loses focus, as the
- * team's previous tool did; there is no form-wide submit.
+ * number, comment and a colour set by hand, or for a RAG metric its status and
+ * comment. A frozen meeting uses the same columns, so switching between
+ * recording and reading moves nothing. Each row saves itself when a field loses
+ * focus, as the team's previous tool did; there is no form-wide submit.
  */
 export function RecordingView({
   teamId,
@@ -147,8 +149,50 @@ const COLOUR_CLASS: Record<Colour | '', string | undefined> = {
   red: styles.statusRed,
 };
 
-/** `notDerived`: "Derive" was refused, and the field was left as it was. */
-type RowState = 'idle' | 'saving' | 'saved' | 'notANumber' | 'failed' | 'notDerived';
+/** The colours to choose from, after an empty choice named for what it means on the row. */
+function ColourSelect({
+  id,
+  label,
+  empty,
+  value,
+  describedBy,
+  onChange,
+  onBlur,
+}: {
+  id: string;
+  label: string;
+  empty: string;
+  value: Colour | '';
+  describedBy?: string;
+  onChange: (colour: Colour | '') => void;
+  onBlur: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <select
+      id={id}
+      aria-label={label}
+      aria-describedby={describedBy}
+      className={`${teamStyles.input} ${styles.statusSelect} ${COLOUR_CLASS[value] ?? ''}`}
+      value={value}
+      onChange={(event) => onChange(event.target.value as Colour | '')}
+      onBlur={onBlur}
+    >
+      {(['', ...COLOURS] as const).map((option) => (
+        <option key={option || 'empty'} value={option} className={COLOUR_CLASS[option]}>
+          {option ? t(`status.${option}`) : empty}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/**
+ * - `notDerived`: "Derive" was refused, and the field was left as it was.
+ * - `commentNeeded`: red or amber was left without a comment, and not sent.
+ */
+type RowState =
+  'idle' | 'saving' | 'saved' | 'notANumber' | 'commentNeeded' | 'failed' | 'notDerived';
 
 type Format = ReturnType<typeof useFormat>;
 
@@ -196,17 +240,24 @@ function RecordingRow({
   const record = useRecordValue(teamId, meetingId);
   const derive = useDeriveValue(teamId, meetingId);
   const { metric } = entry;
+  const rag = metric.value_domain === 'rag';
   const [note, setNote] = useState<string | null>(null);
   // Seeded once: what the member is typing is never overwritten by a refetch.
   const [value, setValue] = useState(() => format.editableDecimal(entry.value));
   const [comment, setComment] = useState(entry.comment ?? '');
-  const [colour, setColour] = useState<Colour | ''>(entry.manual_status ?? '');
+  // A RAG metric's value, or the colour set by hand over a number.
+  const [colour, setColour] = useState<Colour | ''>((rag ? entry.rag : entry.manual_status) ?? '');
   const [state, setState] = useState<RowState>('idle');
-  const show = (number: string | null) => format.metricValue(number, metric.decimals, metric.unit);
+  const lacksComment = rag && (colour === 'amber' || colour === 'red') && !comment.trim();
   const id = (field: string) => `value-${metric.id}-${field}`;
 
   /** `text` is the field's content, passed when it was just set and not yet rendered. */
   function save(text: string = value) {
+    // The API refuses it, and the member is most likely on the way to the comment.
+    if (lacksComment) {
+      setState('commentNeeded');
+      return;
+    }
     const number = text.trim() === '' ? null : format.parseDecimal(text);
     if (number === null && text.trim() !== '') {
       setState('notANumber');
@@ -214,19 +265,28 @@ function RecordingRow({
     }
     const write: MetricValueWrite = {
       value: number,
-      manual_status: colour || null,
+      manual_status: rag ? null : colour || null,
+      ...(rag ? { rag: colour || null } : {}),
       comment: comment.trim() || null,
       ...(mode === 'correct' ? { reason } : {}),
     };
     const unchanged =
       write.value === entry.value &&
       write.manual_status === entry.manual_status &&
+      (write.rag ?? null) === entry.rag &&
       write.comment === entry.comment;
-    if (unchanged) return;
+    if (unchanged) {
+      if (state === 'commentNeeded') setState('idle');
+      return;
+    }
+    // An earlier save may finish while a later choice waits for its comment:
+    // "Saved" beside a red that was not sent would be wrong.
+    const settle = (next: RowState) =>
+      setState((current) => (current === 'commentNeeded' ? current : next));
     setState('saving');
     record.mutate(
       { metricId: metric.id, write },
-      { onSuccess: () => setState('saved'), onError: () => setState('failed') },
+      { onSuccess: () => settle('saved'), onError: () => settle('failed') },
     );
   }
 
@@ -253,7 +313,9 @@ function RecordingRow({
 
   const label = metricLabel(metric);
   const thresholdText = describeThreshold(t, format, metric, entry.threshold);
-  const previous = t('recording.previous', { value: show(entry.previous) });
+  const previous = t('recording.previous', {
+    value: describeValue(t, format, metric, { value: entry.previous, rag: entry.previous_rag }),
+  });
   // The column captions, shown before each cell when a narrow screen stacks the row.
   const captions = {
     metric: t('recording.metricColumn'),
@@ -281,7 +343,7 @@ function RecordingRow({
       <tr>
         {metricCell}
         <td data-label={captions.value} className={styles.readValue}>
-          {show(entry.value)}
+          {describeValue(t, format, metric, entry)}
         </td>
         <td data-label={captions.status}>
           <StatusBadge status={entry.status} setByHand={entry.set_by_hand} />
@@ -301,11 +363,15 @@ function RecordingRow({
         ? describeFailure(t, record.error)
         : state === 'notDerived'
           ? notDerivedMessage(t, entry, derive.error)
-          : undefined;
+          : state === 'commentNeeded' && lacksComment
+            ? t('rag.commentNeeded', { status: t(`status.${colour}`) })
+            : undefined;
+  const meaning = rag && colour ? meaningOf(metric.metric_type, colour) : null;
 
   // The row's message, on a line of its own as wide as the table, so a refusal
   // naming several sources does not stretch any one column (D4).
-  const hasMessage = Boolean(note) || Boolean(message);
+  const hasMessage = Boolean(note) || Boolean(meaning) || Boolean(message);
+  const describedBy = hasMessage ? id('message') : undefined;
 
   return (
     <>
@@ -313,22 +379,34 @@ function RecordingRow({
         {metricCell}
         <td data-label={captions.value}>
           <div className={styles.valueField}>
-            <input
-              id={id('number')}
-              aria-label={t('recording.valueLabel', { name: label })}
-              aria-describedby={hasMessage ? id('message') : undefined}
-              inputMode="decimal"
-              size={10}
-              className={`${teamStyles.input} ${styles.valueInput}`}
-              value={value}
-              onChange={(event) => {
-                setValue(event.target.value);
-                // Typed over, the number is no longer the one the note names.
-                setNote(null);
-              }}
-              onBlur={() => save()}
-              aria-invalid={state === 'notANumber'}
-            />
+            {rag ? (
+              <ColourSelect
+                id={id('rag')}
+                label={t('rag.valueLabel', { name: label })}
+                empty={t('rag.noStatus')}
+                value={colour}
+                describedBy={describedBy}
+                onChange={setColour}
+                onBlur={() => save()}
+              />
+            ) : (
+              <input
+                id={id('number')}
+                aria-label={t('recording.valueLabel', { name: label })}
+                aria-describedby={describedBy}
+                inputMode="decimal"
+                size={10}
+                className={`${teamStyles.input} ${styles.valueInput}`}
+                value={value}
+                onChange={(event) => {
+                  setValue(event.target.value);
+                  // Typed over, the number is no longer the one the note names.
+                  setNote(null);
+                }}
+                onBlur={() => save()}
+                aria-invalid={state === 'notANumber'}
+              />
+            )}
             {metric.derivation && (
               <button
                 type="button"
@@ -344,20 +422,16 @@ function RecordingRow({
         </td>
         <td data-label={captions.status}>
           <div className={styles.statusField}>
-            <select
-              id={id('status')}
-              aria-label={t('recording.statusLabel', { name: label })}
-              className={`${teamStyles.input} ${styles.statusSelect} ${COLOUR_CLASS[colour] ?? ''}`}
-              value={colour}
-              onChange={(event) => setColour(event.target.value as Colour | '')}
-              onBlur={() => save()}
-            >
-              {(['', ...COLOURS] as const).map((option) => (
-                <option key={option || 'automatic'} value={option} className={COLOUR_CLASS[option]}>
-                  {option ? t(`status.${option}`) : t('recording.automatic')}
-                </option>
-              ))}
-            </select>
+            {!rag && (
+              <ColourSelect
+                id={id('status')}
+                label={t('recording.statusLabel', { name: label })}
+                empty={t('recording.automatic')}
+                value={colour}
+                onChange={setColour}
+                onBlur={() => save()}
+              />
+            )}
             <StatusBadge status={entry.status} setByHand={entry.set_by_hand} />
           </div>
         </td>
@@ -366,6 +440,8 @@ function RecordingRow({
             id={id('comment')}
             aria-label={t('recording.commentLabel', { name: label })}
             className={teamStyles.input}
+            aria-describedby={rag ? describedBy : undefined}
+            aria-invalid={rag ? state === 'commentNeeded' && lacksComment : undefined}
             value={comment}
             onChange={(event) => setComment(event.target.value)}
             onBlur={() => save()}
@@ -381,7 +457,12 @@ function RecordingRow({
       {hasMessage && (
         <tr className={styles.messageRow}>
           <td id={id('message')} colSpan={COLUMNS}>
-            {note && <p className={styles.derivedNote}>{note}</p>}
+            {note && <p className={styles.messageNote}>{note}</p>}
+            {meaning && colour && (
+              <p className={styles.messageNote}>
+                {t('rag.meaning', { status: t(`status.${colour}`), meaning })}
+              </p>
+            )}
             {message && (
               <p role="alert" className={teamStyles.itemError}>
                 {message}

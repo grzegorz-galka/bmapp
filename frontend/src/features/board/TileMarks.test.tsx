@@ -1,13 +1,13 @@
 /** A tile's badge and change indicator on their own. */
 import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { en } from '../../i18n/en';
 import { isPopoverOpen } from '../../test/popoverStub';
-import { threshold, tile } from './boardFixture';
+import { RAG_TYPE, ragDefinition, ragTile, threshold, tile } from './boardFixture';
 import { renderWithLanguage } from '../../test/render';
 import type { Language } from '../../i18n/languages';
-import { ChangeIndicator, TileBadge } from './TileMarks';
+import { ChangeIndicator, RagChangeIndicator, TileBadge } from './TileMarks';
 
 const PERCENT = { unit: '%', decimals: 1 };
 
@@ -150,5 +150,106 @@ describe('TileBadge', () => {
     expect(button).toHaveAccessibleName('Red. Colour set by hand. Target: ≥\u00a095.0\u00a0%');
     expect(screen.getByText('✎')).toHaveAttribute('aria-hidden', 'true');
     expect(hint).toHaveTextContent(`${en.status.red} · ${en.status.setByHand}`);
+  });
+});
+
+describe("a RAG metric's badge", () => {
+  it("A RAG metric's badge", async () => {
+    const { container } = await renderWithLanguage(
+      <>
+        <TileBadge entry={ragTile()} />
+        <TileBadge entry={ragTile({ rag: null, status: 'no_data' })} />
+      </>,
+      'en',
+    );
+
+    const [amber, none] = container.querySelectorAll('[data-status]');
+    expect(amber).toHaveAttribute('data-status', 'amber');
+    expect(within(amber as HTMLElement).getByText(en.rag.kind)).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
+    expect(within(amber as HTMLElement).getByText('Amber. RAG status')).toHaveClass(
+      'visually-hidden',
+    );
+    // Only green, amber and red are drawn in their colour; the rest are grey.
+    expect(none).toHaveAttribute('data-status', 'no_data');
+    expect(within(none as HTMLElement).getByText(en.rag.kind)).toBeInTheDocument();
+  });
+
+  it("A RAG metric's badge shows what the colour means", async () => {
+    const user = userEvent.setup();
+    await renderWithLanguage(<TileBadge entry={ragTile({ rag: 'red', status: 'red' })} />, 'en');
+    const button = screen.getByRole('button', { name: 'Red. RAG status' });
+    const hint = screen.getByRole('tooltip', { hidden: true });
+    expect(button).toHaveTextContent(en.rag.kind);
+    // Hovering is the browser's, through this attribute; jsdom has a press.
+    expect(button).toHaveAttribute('interestfor', hint.id);
+
+    await user.click(button);
+
+    expect(isPopoverOpen(hint)).toBe(true);
+    expect(hint).toHaveTextContent(`${en.status.red} ${RAG_TYPE.red_meaning}`);
+  });
+
+  it("A RAG metric's badge without a meaning has no tooltip", async () => {
+    const user = userEvent.setup();
+    await renderWithLanguage(<TileBadge entry={ragTile({ metric: ragDefinition() })} />, 'en');
+
+    await user.tab();
+
+    expect(document.body).toHaveFocus();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeInTheDocument();
+  });
+});
+
+describe('RagChangeIndicator', () => {
+  it("A RAG metric's indicators", async () => {
+    await renderWithLanguage(
+      <>
+        <RagChangeIndicator current="amber" earlier="red" improvement since="previous" />
+        <RagChangeIndicator current="amber" earlier="green" improvement={false} since="four" />
+      </>,
+      'en',
+    );
+
+    const better = screen.getByRole('img', {
+      name: 'Since the previous meeting: was Red, better',
+    });
+    expect(better).toHaveTextContent('▲was Redweek');
+    expect(better).toHaveAttribute('data-improvement', 'true');
+    const worse = screen.getByRole('img', {
+      name: 'Since four meetings earlier: was Green, worse',
+    });
+    expect(worse).toHaveTextContent('▼was Green4 mtgs');
+    expect(worse).toHaveAttribute('data-improvement', 'false');
+  });
+
+  it('A RAG status that did not change', async () => {
+    await renderWithLanguage(
+      <RagChangeIndicator current="green" earlier="green" improvement={null} since="previous" />,
+      'en',
+    );
+
+    const level = screen.getByRole('img', {
+      name: 'Since the previous meeting: was Green, neither better nor worse',
+    });
+    expect(level).toHaveTextContent('→was Greenweek');
+    expect(level).toHaveAttribute('data-improvement', 'null');
+  });
+
+  it.each([
+    ['now', null, 'red'],
+    ['then', 'red', null],
+  ] as const)('draws a dash with no status %s', async (_when, current, earlier) => {
+    await renderWithLanguage(
+      <RagChangeIndicator current={current} earlier={earlier} improvement={null} since="four" />,
+      'en',
+    );
+
+    expect(
+      screen.getByRole('img', { name: 'Since four meetings earlier: nothing to compare' }),
+    ).toHaveTextContent('–4 mtgs');
   });
 });

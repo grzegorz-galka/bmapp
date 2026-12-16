@@ -3,7 +3,8 @@ Feature: The status of a metric value
   date. Green and amber are zones; the boundaries count as the better zone.
   A version with a target value other than 0 gives its zones as tolerances in
   per cent of it, on the worse side only.
-  A colour set by hand wins over the threshold. Nothing here is stored: the
+  A colour set by hand wins over the threshold. A RAG metric has no threshold:
+  its value is its status. Nothing here is stored: the
   status is worked out each time a value is read.
 
   # The status of a value
@@ -65,6 +66,11 @@ Feature: The status of a metric value
     And its status is amber
     When a version effective from 2026-09-01, green from 90 and amber from 80, is added
     Then its status is green
+
+  Scenario: A RAG value is its status
+    Given RAG metrics
+    When the RAG values green, amber, red and none are judged
+    Then they are green, amber, red and no_data
 
   # The threshold in force at a meeting
 

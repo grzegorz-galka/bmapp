@@ -35,19 +35,37 @@ const THRESHOLD: Threshold = {
   recorded_at: '2026-10-01T08:00:00Z',
 };
 
+/** A type that says nothing of its colours, as every number type does. */
+const NO_MEANINGS = { green_meaning: null, amber_meaning: null, red_meaning: null };
+
 function metricType(overrides: Partial<MetricType> = {}): MetricType {
   return {
     id: 'type-availability',
     name: 'Availability',
     unit: '%',
     decimals: 2,
+    value_domain: 'number',
     direction: 'higher_is_better',
     retired: false,
     threshold: THRESHOLD,
     linked_metrics: 2,
+    ...NO_MEANINGS,
     ...overrides,
   };
 }
+
+/** The standard RAG type, saying only what red means. */
+const RAG = metricType({
+  id: 'type-rag',
+  name: 'RAG Status',
+  unit: '',
+  decimals: 0,
+  value_domain: 'rag',
+  direction: null,
+  threshold: null,
+  linked_metrics: 3,
+  red_meaning: 'The deadline or budget will be missed',
+});
 
 function jsonResponse(body: unknown, status = 200) {
   return { ok: status < 400, status, json: async () => body } as Response;
@@ -416,5 +434,120 @@ describe('the metric types page', () => {
     await renderWithLanguage(<MetricTypesPage />, 'en', { route: '/metric-types' });
 
     expect(await screen.findByRole('alert')).toHaveTextContent(en.metricTypes.loadFailed);
+  });
+});
+
+describe('RAG types on the metric types page', () => {
+  it('A RAG type is listed', async () => {
+    catalogue = [RAG];
+    const list = await renderPage();
+
+    const row = within(list).getByText('RAG Status').closest('li')!;
+    expect(row).toHaveTextContent(`${en.rag.kind} · Linked metrics: 3`);
+    expect(within(row).getByRole('list', { name: en.rag.meaningsLegend })).toHaveTextContent(
+      'Red: The deadline or budget will be missed',
+    );
+    expect(row).not.toHaveTextContent(/threshold|decimals/i);
+    expect(
+      within(row)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual([en.metrics.edit, en.metrics.retire, en.metrics.delete]);
+  });
+
+  it('says when a RAG type describes none of its colours', async () => {
+    catalogue = [{ ...RAG, ...NO_MEANINGS }];
+    const list = await renderPage('pl');
+
+    expect(within(list).getByRole('listitem')).toHaveTextContent(pl.rag.noMeanings);
+  });
+
+  it('A RAG type is added from the dialog', async () => {
+    serve(() => {
+      const added = { ...RAG, ...NO_MEANINGS, id: 'type-schedule', name: 'Schedule status' };
+      catalogue = [...catalogue, added];
+      return jsonResponse(added, 201);
+    });
+    const user = userEvent.setup();
+    const list = await renderPage();
+
+    await user.click(screen.getByRole('button', { name: en.metricTypes.add }));
+    const dialog = within(screen.getByRole('dialog', { name: en.metricTypes.add }));
+    await user.type(dialog.getByLabelText(en.metrics.nameLabel), 'Schedule status');
+    const kinds = within(dialog.getByRole('radiogroup', { name: en.rag.kindLegend }));
+    expect(kinds.getByRole('radio', { name: en.rag.kindNumber })).toBeChecked();
+    await user.click(kinds.getByRole('radio', { name: en.rag.kindRag }));
+    for (const label of [
+      en.metrics.unitLabel,
+      en.metrics.decimalsLabel,
+      en.metrics.directionLabel,
+    ]) {
+      expect(dialog.queryByLabelText(label)).not.toBeInTheDocument();
+    }
+    await user.type(dialog.getByLabelText(en.rag.green_meaning), 'On plan');
+    await user.click(dialog.getByRole('button', { name: en.metrics.add }));
+
+    expect(lastWrite()).toEqual([
+      '/api/metric-types',
+      'POST',
+      {
+        value_domain: 'rag',
+        name: 'Schedule status',
+        ...NO_MEANINGS,
+        green_meaning: 'On plan',
+      },
+    ]);
+    expect(await within(list).findByText('Schedule status')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('The meanings are changed on the page', async () => {
+    catalogue = [RAG];
+    const amber = 'At risk, the team can recover it';
+    serve(() => {
+      catalogue = [{ ...RAG, amber_meaning: amber }];
+      return jsonResponse(catalogue[0]);
+    });
+    const user = userEvent.setup();
+    const list = await renderPage();
+
+    await user.click(within(list).getByRole('button', { name: 'Edit: RAG Status' }));
+    expect(within(list).queryByLabelText(en.metrics.unitLabel)).not.toBeInTheDocument();
+    expect(within(list).getByLabelText(en.rag.red_meaning)).toHaveValue(RAG.red_meaning);
+    await user.type(within(list).getByLabelText(en.rag.amber_meaning), amber);
+    await user.click(within(list).getByRole('button', { name: en.metrics.save }));
+
+    expect(lastWrite()).toEqual([
+      '/api/metric-types/type-rag',
+      'PATCH',
+      {
+        name: 'RAG Status',
+        green_meaning: null,
+        amber_meaning: amber,
+        red_meaning: RAG.red_meaning,
+      },
+    ]);
+    expect(await within(list).findByText(`Amber: ${amber}`)).toBeInTheDocument();
+    expect(within(list).queryByLabelText(en.rag.amber_meaning)).not.toBeInTheDocument();
+  });
+
+  it('shows a meaning that is too long against its own field', async () => {
+    catalogue = [RAG];
+    serve(() => errorResponse(422, 'amber_meaning', 'metric_type_meaning.too_long'));
+    const user = userEvent.setup();
+    const list = await renderPage();
+
+    await user.click(within(list).getByRole('button', { name: 'Edit: RAG Status' }));
+    await user.click(within(list).getByRole('button', { name: en.metrics.save }));
+
+    const text = en.errors['metric_type_meaning.too_long'];
+    expect(await within(list).findByRole('alert')).toHaveTextContent(text);
+    const amber = within(list).getByLabelText(en.rag.amber_meaning);
+    expect(amber).toHaveAttribute('aria-invalid', 'true');
+    expect(amber).toHaveAccessibleDescription(text);
+    expect(within(list).getByLabelText(en.rag.red_meaning)).toHaveAttribute(
+      'aria-invalid',
+      'false',
+    );
   });
 });

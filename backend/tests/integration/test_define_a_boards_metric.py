@@ -204,6 +204,16 @@ def test_neither_a_direction_nor_a_type(client: TestClient) -> None:
     assert metrics_of(client, team["id"]) == []
 
 
+def test_a_metric_holds_a_number_by_default(client: TestClient) -> None:
+    """Scenario: A metric holds a number by default."""
+    team = register(client)
+
+    metric = add_metric(client, team["id"], unit="%", direction="higher_is_better")
+
+    assert (metric["value_domain"], metric["metric_type"]) == ("number", None)
+    assert metrics_of(client, team["id"]) == [metric]
+
+
 def test_a_team_that_does_not_exist(client: TestClient) -> None:
     response = client.post(
         f"/teams/{uuid.uuid4()}/metrics", json={"name": "Revenue", "direction": "within_band"}

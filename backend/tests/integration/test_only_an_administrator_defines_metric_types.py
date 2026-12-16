@@ -6,7 +6,12 @@ from fastapi.testclient import TestClient
 
 from tests.conftest import ADMIN_EMAIL
 from tests.integration.meetings_api import error_of
-from tests.integration.metric_types_api import add_type, catalogue, type_thresholds_of
+from tests.integration.metric_types_api import (
+    add_type,
+    catalogue,
+    rag_status_type,
+    type_thresholds_of,
+)
 from tests.integration.teams_api import register
 
 LEADER = "lead@pse.pl"
@@ -27,7 +32,10 @@ def test_an_administrator_defines_a_metric_type_and_its_threshold(client: TestCl
     response = client.post(f"/metric-types/{metric_type['id']}/thresholds", json=THRESHOLD)
 
     assert response.status_code == 201
-    assert [t["id"] for t in catalogue(client)] == [metric_type["id"]]
+    assert [t["id"] for t in catalogue(client)] == [
+        rag_status_type(client)["id"],
+        metric_type["id"],
+    ]
     assert [v["recorded_by_email"] for v in type_thresholds_of(client, metric_type["id"])] == [
         ADMIN_EMAIL
     ]

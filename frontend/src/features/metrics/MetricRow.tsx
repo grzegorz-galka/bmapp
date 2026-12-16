@@ -6,7 +6,7 @@ import type { Metric } from '../../api/metrics';
 import type { Member } from '../../api/teams';
 import { describeFailure } from '../../i18n/apiErrors';
 import { useFormat } from '../../i18n/format';
-import { describeThreshold } from './display';
+import { describeDirection, describeThreshold } from './display';
 import { HiddenSwitch, MetricForm, type MetricDraft } from './MetricForm';
 import {
   DerivationReading,
@@ -14,7 +14,12 @@ import {
   toDerivationWrite,
   type DerivationDraft,
 } from './DerivationEditor';
-import { ThresholdDialog, ThresholdHistory } from './thresholds';
+import {
+  takesThreshold,
+  ThresholdDialog,
+  ThresholdHistory,
+  type ThresholdSubject,
+} from './thresholds';
 import {
   useAddThreshold,
   useChangeMetric,
@@ -40,9 +45,6 @@ import teamStyles from '../teams/teams.module.css';
 import meetingStyles from '../meetings/meetings.module.css';
 
 type Panel = 'none' | 'edit' | 'threshold' | 'history' | 'detach';
-
-/** What a threshold's dialog and history need of a metric. */
-type ThresholdSubject = Pick<Metric, 'id' | 'name' | 'unit' | 'decimals' | 'direction'>;
 
 /**
  * One metric on the settings page, with what may be done to it. `arrange`
@@ -82,8 +84,10 @@ export function MetricRow({
   // A linked metric's unit, decimals, direction and thresholds are its type's:
   // the board names it, places it, derives it, retires it or detaches it.
   const linkedType = metric.metric_type;
-  // A project's or product's metric is never derived (derived-metrics).
-  const derivable = !metric.project && !metric.product;
+  // A RAG metric has no threshold, and keeps its type: nothing to change, read or detach.
+  const judged = takesThreshold(metric);
+  // A project's or product's metric is never derived (derived-metrics), nor is a RAG one.
+  const derivable = judged && !metric.project && !metric.product;
   // Retired because its project or product is inactive: the placement's own
   // switch is not what retired it, so it is not offered.
   const retiredWith =
@@ -125,9 +129,9 @@ export function MetricRow({
   }
 
   const meta = [
-    t(`direction.${metric.direction}`),
+    describeDirection(t, metric.direction),
     metric.unit,
-    t('metrics.decimals', { count: metric.decimals }),
+    judged ? t('metrics.decimals', { count: metric.decimals }) : null,
     metric.owner ? t('metrics.owner', { name: metric.owner.display_name }) : null,
   ].filter(Boolean);
   const rowError =
@@ -152,13 +156,15 @@ export function MetricRow({
             )}
           </span>
           <span className={teamStyles.itemMeta}>{meta.join(' · ')}</span>
-          <span className={teamStyles.itemMeta}>
-            {describeThreshold(t, format, metric, metric.threshold)}
-            {metric.threshold &&
-              ` · ${t('threshold.effectiveFrom', {
-                date: format.meetingDate(metric.threshold.effective_from),
-              })}`}
-          </span>
+          {judged && (
+            <span className={teamStyles.itemMeta}>
+              {describeThreshold(t, format, metric, metric.threshold)}
+              {metric.threshold &&
+                ` · ${t('threshold.effectiveFrom', {
+                  date: format.meetingDate(metric.threshold.effective_from),
+                })}`}
+            </span>
+          )}
           {metric.derivation && (
             <DerivationReading
               derivation={metric.derivation}
@@ -168,7 +174,9 @@ export function MetricRow({
           )}
           {linkedType && (
             <span className={teamStyles.itemMeta}>
-              {t('metrics.linkedTo', { name: linkedType.name })} · {t('metrics.linkedNote')}{' '}
+              {t('metrics.linkedTo', { name: linkedType.name })} ·{' '}
+              {/* The note names a unit, direction and thresholds, which a RAG type has none of. */}
+              {judged && `${t('metrics.linkedNote')} `}
               <Link to="/metric-types">{t('nav.metricTypes')}</Link>
             </span>
           )}
@@ -211,7 +219,7 @@ export function MetricRow({
               {t('metrics.edit')}
             </button>
           )}
-          {mayConfigure && !linkedType && (
+          {mayConfigure && !linkedType && judged && (
             <button
               type="button"
               className={controls.button}
@@ -222,17 +230,19 @@ export function MetricRow({
               {t('metrics.changeThreshold')}
             </button>
           )}
-          <button
-            type="button"
-            className={controls.button}
-            aria-expanded={panel === 'history'}
-            aria-label={t('metrics.historyLabel', { name })}
-            onClick={() => open('history')}
-          >
-            <HistoryIcon />
-            {t('metrics.history')}
-          </button>
-          {mayConfigure && linkedType && (
+          {judged && (
+            <button
+              type="button"
+              className={controls.button}
+              aria-expanded={panel === 'history'}
+              aria-label={t('metrics.historyLabel', { name })}
+              onClick={() => open('history')}
+            >
+              <HistoryIcon />
+              {t('metrics.history')}
+            </button>
+          )}
+          {mayConfigure && linkedType && judged && (
             <button
               type="button"
               className={controls.button}
@@ -301,7 +311,7 @@ export function MetricRow({
             pending={changeMetric.isPending}
             directionFixed
             inherited={linkedType ? metric : undefined}
-            // A project's or product's metric is never derived.
+            // Neither a project's or product's metric nor a RAG one is derived.
             derivation={
               !derivable
                 ? undefined
@@ -341,10 +351,10 @@ export function MetricRow({
           </section>
         </Modal>
       )}
-      {panel === 'threshold' && !linkedType && (
+      {panel === 'threshold' && !linkedType && judged && (
         <BoardThresholdDialog teamId={teamId} metric={metric} onClose={() => setPanel('none')} />
       )}
-      {panel === 'history' && <BoardThresholdHistory teamId={teamId} metric={metric} />}
+      {panel === 'history' && judged && <BoardThresholdHistory teamId={teamId} metric={metric} />}
       {/* Drawn centred at the top; last in the markup, so the name is read first.
           The keyboard path is the move controls, so the handle is for the pointer only. */}
       {handleProps && (

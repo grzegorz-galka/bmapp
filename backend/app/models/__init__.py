@@ -10,6 +10,7 @@ from app.models.employee import (
 from app.models.item import ITEM_SUMMARY_MAX_LENGTH, ITEM_TEXT_MAX_LENGTH, Problem, Task
 from app.models.meeting import Meeting
 from app.models.metric import (
+    COLOUR_MEANING_MAX_LENGTH,
     METRIC_DECIMALS_MAX,
     METRIC_GROUP_MAX_LENGTH,
     METRIC_NAME_MAX_LENGTH,
@@ -40,6 +41,7 @@ from app.models.pulse import (
 from app.models.team import TEAM_NAME_MAX_LENGTH, BoardDefinition, Team, WeeklySchedule
 
 __all__ = [
+    "COLOUR_MEANING_MAX_LENGTH",
     "EMAIL_MAX_LENGTH",
     "ITEM_SUMMARY_MAX_LENGTH",
     "ITEM_TEXT_MAX_LENGTH",
