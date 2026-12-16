@@ -116,7 +116,7 @@ The system SHALL return every threshold version of a metric, ordered by effectiv
 
 ### Requirement: The status of a value
 
-The system SHALL compute a value's status when it is read. The status is `no_data` if no number is recorded and no colour is set by hand. Otherwise it is the colour set by hand, if any; `no_threshold` if none is in force; and otherwise the zone the number falls in, against the boundaries the version in force amounts to. Boundaries count as the better zone.
+The system SHALL compute a value's status when it is read. For a RAG metric the status is its RAG value, or `no_data` without one. For any other metric, the status is `no_data` if no number is recorded and no colour is set by hand. Otherwise it is the colour set by hand, if any; `no_threshold` if none is in force; and otherwise the zone the number falls in, against the boundaries the version in force amounts to. Boundaries count as the better zone.
 
 #### Scenario: Higher is better
 
@@ -172,6 +172,11 @@ The system SHALL compute a value's status when it is read. The status is `no_dat
 
 - **WHEN** a value was amber, and a version is then added effective from before its meeting under which it is green
 - **THEN** the value's status is green
+
+#### Scenario: A RAG value is its status
+
+- **WHEN** RAG metrics have the values `green`, `amber`, `red` and none at a meeting
+- **THEN** their statuses are green, amber, red and `no_data`
 
 ### Requirement: Define a board's metric groups
 
@@ -414,7 +419,7 @@ The metric settings page SHALL record a threshold version by a target value with
 
 ### Requirement: Define a board's metric
 
-The system SHALL allow a metric to be added to a board with a name, a unit, 0–6 decimals to show, a direction (`higher_is_better`, `lower_is_better` or `within_band`), an optional group of that board and an optional owner, or with a metric type in place of the unit, decimals and direction as the `metric-types` capability sets. The metric SHALL be placed last in its group, or last among the ungrouped metrics when no group is named. The name SHALL be trimmed, at most 200 characters and unique on the board regardless of case, among the board's metrics that belong to no project or product. A project's or product's metric is named under the `projects-and-products` capability instead. The unit SHALL be at most 20 characters and MAY be empty. An owner SHALL be a team member when named.
+The system SHALL allow a metric to be added to a board with a name, a unit, 0–6 decimals to show, a direction (`higher_is_better`, `lower_is_better` or `within_band`), an optional group of that board and an optional owner, or with a metric type in place of the unit, decimals and direction as the `metric-types` capability sets. A metric SHALL have the value domain `number` unless its type's is `rag`, as the `rag-metrics` capability sets. The metric SHALL be placed last in its group, or last among the ungrouped metrics when no group is named. The name SHALL be trimmed, at most 200 characters and unique on the board regardless of case, among the board's metrics that belong to no project or product. A project's or product's metric is named under the `projects-and-products` capability instead. The unit SHALL be at most 20 characters and MAY be empty. An owner SHALL be a team member when named.
 
 #### Scenario: A metric is added
 
@@ -465,6 +470,11 @@ The system SHALL allow a metric to be added to a board with a name, a unit, 0–
 
 - **WHEN** a metric is added with neither a direction nor a metric type
 - **THEN** it is rejected with `request.invalid_field` against `direction`, and no metric is added
+
+#### Scenario: A metric holds a number by default
+
+- **WHEN** a metric is added with a unit and a direction and no metric type
+- **THEN** it is returned with the value domain `number`
 
 ### Requirement: List the metrics of a board
 
@@ -555,7 +565,7 @@ The system SHALL allow whoever configures a board to mark any of its metrics hid
 
 ### Requirement: A metric's controls on the settings page come in a fixed order
 
-The metric settings page SHALL offer a metric's controls, to a viewer permitted to configure the board, in this order: Edit, Change threshold (not for a metric linked to a type), Threshold history, Detach from type (only for a metric linked to a type), Retire or Bring back, Delete, then the move controls. A viewer who may not configure the board SHALL be offered Threshold history only.
+The metric settings page SHALL offer a metric's controls, to a viewer permitted to configure the board, in this order: Edit, Change threshold (not for a metric linked to a type or a RAG metric), Threshold history (not for a RAG metric), Detach from type (only for a metric linked to a type, and not for a RAG metric), Retire or Bring back, Delete, then the move controls. A viewer who may not configure the board SHALL be offered Threshold history only, and no control for a RAG metric.
 
 #### Scenario: A board's own metric offers its controls in order
 
@@ -569,8 +579,13 @@ The metric settings page SHALL offer a metric's controls, to a viewer permitted 
 
 #### Scenario: A viewer who may not configure sees the history only
 
-- **WHEN** a member who may not configure the board opens the metric settings page
+- **WHEN** a member who may not configure the board opens the metric settings page of a board without RAG metrics
 - **THEN** each metric offers Threshold history and no other control
+
+#### Scenario: A RAG metric offers neither threshold controls nor detaching
+
+- **WHEN** a leader opens the metric settings page of a board with an active RAG metric
+- **THEN** its controls are, in order, Edit, Retire, Delete, and its move controls
 
 ### Requirement: The create dialog asks for the source first
 
