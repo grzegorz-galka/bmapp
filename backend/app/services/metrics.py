@@ -17,9 +17,11 @@ from sqlalchemy.orm import Session, contains_eager
 from app.core.exceptions import (
     DerivationProductMetricError,
     DerivationProjectMetricError,
+    DerivationRagMetricError,
     DuplicateMetricGroupNameError,
     DuplicateMetricNameError,
     MetricDirectionImmutableError,
+    MetricDomainImmutableError,
     MetricGroupNotFoundError,
     MetricHasValuesError,
     MetricLayoutStaleError,
@@ -27,6 +29,8 @@ from app.core.exceptions import (
     MetricNotTypeLinkedError,
     MetricOwnerNotMemberError,
     MetricProjectAndProductError,
+    MetricRagDetachError,
+    MetricRagTypeRequiredError,
     MetricTypeLinkedError,
     MetricTypeNotFoundError,
     MetricTypeRetiredError,
@@ -34,7 +38,7 @@ from app.core.exceptions import (
     ProjectNotFoundError,
     TeamNotFoundError,
 )
-from app.core.metric_enums import Direction
+from app.core.metric_enums import Direction, ValueDomain
 from app.models import (
     BoardMetric,
     Metric,
@@ -114,8 +118,8 @@ def add_metric(
 ) -> BoardMetric:
     """Add a metric of the board's own, not retired, with no threshold of its own.
 
-    Linked to a metric type when one is given: the type's unit, decimals and
-    direction are taken, the type's name too unless one is given, and the
+    Linked to a metric type when one is given: the type's value domain, unit,
+    decimals and direction are taken, the type's name too unless one is given, and the
     type's thresholds judge it. With a derivation, when one is given. A metric of one of the team's
     projects or products is never derived, arrives hidden unless asked to
     show, is owned by the manager or product owner when no owner is given
@@ -128,6 +132,8 @@ def add_metric(
     metric_type = _linkable_type(session, payload)
     if payload.derivation is not None:
         _refuse_a_derivation_with_a_parent(payload.project_id, payload.product_id)
+        if metric_type is not None and metric_type.value_domain is ValueDomain.RAG:
+            raise DerivationRagMetricError()
     owner_id = payload.owner_employee_id
     _require_member_owner(session, team_id, owner_id)
     if owner_id is None and parent is not None:
@@ -176,7 +182,7 @@ def add_metric(
 
 
 #: What a linked metric takes from its type, and so may not be given beside it.
-_INHERITED_KEYS = ("unit", "decimals", "direction")
+_INHERITED_KEYS = ("unit", "decimals", "direction", "value_domain")
 
 
 def _linkable_type(session: Session, payload: MetricCreate) -> MetricType | None:
@@ -184,9 +190,11 @@ def _linkable_type(session: Session, payload: MetricCreate) -> MetricType | None
 
     Locked for share, so the type cannot be retired, deleted or changed
     between this check and the commit. A definition field sent beside it is
-    refused: the type gives the definition.
+    refused: the type gives the definition. A RAG metric is refused without one.
     """
     if payload.metric_type_id is None:
+        if payload.value_domain is ValueDomain.RAG:
+            raise MetricRagTypeRequiredError()
         return None
     metric_type = session.scalar(
         select(MetricType).where(MetricType.id == payload.metric_type_id).with_for_update(read=True)
@@ -208,10 +216,11 @@ def _type_name(metric_type: MetricType | None) -> str:
 
 
 def _definition(payload: MetricCreate, metric_type: MetricType | None) -> dict[str, object]:
-    """The unit, decimals and direction of a new metric: its type's, or as given."""
+    """The value domain, unit, decimals and direction of a new metric: its type's, or as given."""
     if metric_type is not None:
         return {
             "metric_type_id": metric_type.id,
+            "value_domain": metric_type.value_domain,
             "unit": metric_type.unit,
             "decimals": metric_type.decimals,
             "direction": metric_type.direction,
@@ -328,6 +337,8 @@ def change_metric(
     changes = payload.model_dump(exclude_unset=True)
     if metric.metric_type_id is not None:
         _refuse_an_inherited_change(metric, changes)
+    if changes.pop("value_domain", metric.value_domain) != metric.value_domain:
+        raise MetricDomainImmutableError()
     direction = changes.pop("direction", metric.direction)
     if direction != metric.direction:
         raise MetricDirectionImmutableError()
@@ -335,6 +346,8 @@ def change_metric(
     changes.pop("derivation", None)
     if changing_derivation and payload.derivation is not None:
         _refuse_a_derivation_with_a_parent(metric.project_id, metric.product_id)
+        if metric.value_domain is ValueDomain.RAG:
+            raise DerivationRagMetricError()
         check_derivation(session, team_id, metric_id, payload.derivation)
     if changes.get("owner_employee_id") is not None:
         _require_member_owner(session, team_id, changes["owner_employee_id"])
@@ -414,7 +427,9 @@ def record_threshold(
         # Whoever asks, an administrator included: a linked metric's versions
         # are its type's, recorded in the catalogue, so the board is no back door.
         raise MetricTypeLinkedError()
-    version = new_threshold_version(placement.metric.direction, payload, actor_email)
+    direction = placement.metric.direction
+    assert direction is not None  # only a RAG metric has none, and it is linked
+    version = new_threshold_version(direction, payload, actor_email)
     version.metric_id = metric_id
     session.add(version)
     session.commit()
@@ -426,7 +441,7 @@ def record_threshold(
         team_id,
         actor_email,
     )
-    return read_threshold(version, placement.metric.direction)
+    return read_threshold(version, direction)
 
 
 def new_threshold_version(
@@ -470,14 +485,14 @@ def threshold_history(session: Session, metric: Metric) -> list[ThresholdRead]:
 
 
 def type_threshold_history(
-    session: Session, metric_type_id: uuid.UUID, direction: Direction
+    session: Session, metric_type_id: uuid.UUID, direction: Direction | None
 ) -> list[ThresholdRead]:
     """Every version of a metric type, most recent first."""
     return _history(session, MetricThreshold.metric_type_id == metric_type_id, direction)
 
 
 def _history(
-    session: Session, owner: ColumnElement[bool], direction: Direction
+    session: Session, owner: ColumnElement[bool], direction: Direction | None
 ) -> list[ThresholdRead]:
     versions = session.scalars(
         select(MetricThreshold)
@@ -532,6 +547,10 @@ def detach_metric(
     type_id = metric.metric_type_id
     if type_id is None:
         raise MetricNotTypeLinkedError(metric_id)
+    if metric.value_domain is ValueDomain.RAG:
+        # A type has nothing a RAG metric could want to change for itself,
+        # and an aggregate would lose sight of a metric without one.
+        raise MetricRagDetachError(metric_id)
     versions = session.scalars(
         select(MetricThreshold).where(MetricThreshold.metric_type_id == type_id)
     ).all()
@@ -566,12 +585,13 @@ def detach_metric(
     return placement
 
 
-def read_threshold(version: TargetVersion, direction: Direction) -> ThresholdRead:
+def read_threshold(version: TargetVersion, direction: Direction | None) -> ThresholdRead:
     """A version as read, its boundaries resolved for a metric of this direction.
 
     Every reader that returns a version builds it here, so none of them can
     hand out the raw columns of a version recorded by target value.
     """
+    assert direction is not None  # only RAG has none, and it takes no versions
     bounds = bounds_of(direction, version)
     return ThresholdRead.model_validate(version).model_copy(
         update={

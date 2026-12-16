@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from tests.integration.meetings_api import error_of, open_meeting
 from tests.integration.metric_types_api import (
     add_linked_metric,
+    add_rag_metric,
     add_type,
     add_type_threshold,
     catalogue,
@@ -76,7 +77,7 @@ def test_a_detached_metric_is_changed_freely(client: TestClient) -> None:
 
     assert changed.status_code == 200, changed.json()
     assert (changed.json()["unit"], changed.json()["decimals"]) == ("pct", 1)
-    [unchanged_type] = catalogue(client)
+    [unchanged_type] = [t for t in catalogue(client) if t["id"] == metric_type["id"]]
     assert (unchanged_type["unit"], unchanged_type["decimals"]) == ("%", 2)
     assert type_thresholds_of(client, metric_type["id"]) == [version]
     assert metrics_of(client, other["id"])[0]["unit"] == "%"
@@ -124,3 +125,15 @@ def test_a_metric_that_is_not_linked(client: TestClient) -> None:
     assert error_of(response) == (None, "metric.not_type_linked")
     assert (again.status_code, error_of(again)) == (409, (None, "metric.not_type_linked"))
     assert metrics_of(client, team["id"])[0] == metric
+
+
+def test_a_rag_metric_cannot_be_detached(client: TestClient) -> None:
+    """Scenario: A RAG metric cannot be detached."""
+    team = register(client)
+    metric = add_rag_metric(client, team["id"])
+
+    response = detach(client, team["id"], metric["id"])
+
+    assert response.status_code == 409
+    assert error_of(response) == (None, "metric.rag_detach")
+    assert metrics_of(client, team["id"]) == [metric]

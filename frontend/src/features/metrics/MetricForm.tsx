@@ -1,7 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  COLOURS,
   DIRECTIONS,
+  type ColourMeanings,
   type Direction,
   type MetricGroup,
   type OwnMetricCreate,
@@ -15,7 +17,8 @@ import controls from '../../styles/controls.module.css';
 import teamStyles from '../teams/teams.module.css';
 import meetingStyles from '../meetings/meetings.module.css';
 import styles from './metrics.module.css';
-import { describeThreshold } from './display';
+import { MeaningsFields, MeaningsList } from './ColourMeanings';
+import { describeDirection, describeThreshold } from './display';
 import {
   DerivationEditor,
   derivationFields,
@@ -28,7 +31,10 @@ const DEFINITION_FIELDS = ['name', 'unit', 'decimals', 'direction'] as const;
 const PLACEMENT_FIELDS = ['group_id', 'owner_employee_id'] as const;
 
 /** What the form edits: a metric's own definition and placement. */
-export type MetricDraft = OwnMetricCreate;
+export type MetricDraft = Omit<OwnMetricCreate, 'direction'> & {
+  /** Null for a RAG metric or type, whose form does not show it. */
+  direction: Direction | null;
+};
 
 /** What a linked metric inherits, shown read-only in place of its fields. */
 export type Inherited = Pick<MetricType, 'unit' | 'decimals' | 'direction'> & {
@@ -53,7 +59,8 @@ export type Inherited = Pick<MetricType, 'unit' | 'decimals' | 'direction'> & {
  * metric stops the submit before anything is sent.
  *
  * `inherited` replaces the unit, decimals and direction fields with what a
- * linked metric takes from its type.
+ * linked metric takes from its type; `meanings` replaces them with what a RAG
+ * type's colours mean. `afterName` is drawn between the name and those fields.
  */
 export function MetricForm({
   idPrefix,
@@ -69,6 +76,8 @@ export function MetricForm({
   placement = true,
   derivation,
   inherited,
+  meanings,
+  afterName,
 }: {
   idPrefix: string;
   draft: MetricDraft;
@@ -88,13 +97,16 @@ export function MetricForm({
     onChange: (draft: DerivationDraft) => void;
   };
   inherited?: Inherited;
+  meanings?: { value: ColourMeanings; onChange: (meanings: ColourMeanings) => void };
+  afterName?: ReactNode;
 }) {
   const { t } = useTranslation();
   const format = useFormat();
   const [stopped, setStopped] = useState(false);
   const fromType = inherited;
   const shown = [
-    ...(fromType ? ['name'] : DEFINITION_FIELDS),
+    ...(fromType || meanings ? ['name'] : DEFINITION_FIELDS),
+    ...(meanings ? COLOURS.map((colour) => `${colour}_meaning`) : []),
     ...(placement ? PLACEMENT_FIELDS : []),
     ...(derivation ? derivationFields(derivation.value) : []),
   ];
@@ -167,15 +179,12 @@ export function MetricForm({
 
   return (
     <form className={teamStyles.form} onSubmit={handleSubmit} noValidate>
-      {fromType && (
+      {text('name')}
+      {afterName}
+      {fromType && <InheritedDefinition id={id('inherited')} inherited={fromType} />}
+      {meanings && <MeaningsFields idPrefix={idPrefix} {...meanings} fieldError={fieldError} />}
+      {!fromType && !meanings && (
         <>
-          {text('name')}
-          <InheritedDefinition id={id('inherited')} inherited={fromType} />
-        </>
-      )}
-      {!fromType && (
-        <>
-          {text('name')}
           {text('unit')}
           {whole('decimals', t('metrics.decimalsLabel'))}
           <div className={teamStyles.field}>
@@ -185,7 +194,7 @@ export function MetricForm({
             <select
               id={id('direction')}
               className={meetingStyles.select}
-              value={draft.direction}
+              value={draft.direction ?? ''}
               disabled={directionFixed}
               aria-describedby={directionFixed ? id('direction-fixed') : undefined}
               onChange={(event) =>
@@ -382,12 +391,32 @@ export function GroupSelect({
   );
 }
 
-/** A linked metric's unit, decimals, direction and threshold, which only its type changes. */
-export function InheritedDefinition({ id, inherited }: { id: string; inherited: Inherited }) {
+/**
+ * A linked metric's unit, decimals, direction and threshold, which only its type
+ * changes. A RAG type has none of them: it is named as one, with what its
+ * colours mean where `meanings` gives them.
+ */
+export function InheritedDefinition({
+  id,
+  inherited,
+  meanings,
+}: {
+  id: string;
+  inherited: Inherited;
+  meanings?: ColourMeanings;
+}) {
   const { t } = useTranslation();
   const format = useFormat();
+  if (inherited.direction === null) {
+    return (
+      <div id={id} className={styles.inheritedRag}>
+        <p className={styles.hint}>{t('metrics.fromType', { definition: t('rag.kind') })}</p>
+        {meanings && <MeaningsList type={meanings} />}
+      </div>
+    );
+  }
   const definition = [
-    t(`direction.${inherited.direction}`),
+    describeDirection(t, inherited.direction),
     inherited.unit,
     t('metrics.decimals', { count: inherited.decimals }),
     describeThreshold(t, format, inherited, inherited.threshold),

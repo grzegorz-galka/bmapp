@@ -39,13 +39,20 @@ terms are fixed in the `add-i18n-en-pl` change's `design.md`.
   leader: configures the board and schedule and manages ordinary members. Only
   the leader or an administrator appoints, revokes or removes one.
 - **Metric** — a named thing a team measures, with a unit and a fixed
-  **direction**: higher is better, lower is better, or within a band. A metric
-  with values is **retired**, never deleted. A metric may be **hidden on the
-  board**: it still takes values and counts as owed, but shows no tile.
+  **direction**: higher is better, lower is better, or within a band; or a **RAG
+  status** instead. A metric with values is **retired**, never deleted. A metric
+  may be **hidden on the board**: it still takes values and counts as owed, but
+  shows no tile.
 - **Metric type** (*Typ wskaźnika*) — a standard definition in the admin
   catalogue at `/metric-types`. A metric **linked** to a type at creation takes
   its unit, decimals, direction and thresholds; **detaching** copies the
   type's thresholds onto it, for good.
+- **Value domain** — what a metric's values are, `number` or `rag`, fixed when
+  its type or it is added.
+- **RAG status** (*Status RAG*) — a value that is red, amber or green itself
+  (code `rag`), with no unit, direction or threshold; red and amber need a
+  comment. A RAG metric always follows a RAG metric type and is never detached
+  or derived. The type may say what its colours mean (`red_meaning` and so on).
 - **Threshold** (*próg*) — one append-only, possibly back-dated version of what
   green and amber mean for a metric, with a reason. A value is judged against the
   version in force on its meeting's date. A version carries a **target value**
@@ -63,9 +70,11 @@ terms are fixed in the `add-i18n-en-pl` change's `design.md`.
   added hidden, never derived, and **retired while the project or product is
   inactive**.
 - **Metric value** — one number for one metric at one meeting, with an optional
-  comment and a **colour set by hand** (which needs the comment).
+  comment and a **colour set by hand** (which needs the comment); for a RAG
+  metric its RAG status, which is never "set by hand".
 - **Status** — green, amber, red, no data or no threshold. Computed when read by
-  `status_of`, never stored; a boundary counts as the better zone.
+  `status_of`, never stored; a boundary counts as the better zone. A RAG metric's
+  is its value.
 - **Target** — a declaration in prose, *not* a number. A colour never comes from
   a target, only from a threshold, whose number is a **target value**.
 - **Problem** — an obstacle with a root cause ("reason") and a proposed
@@ -132,6 +141,8 @@ Single sources of truth; reuse them rather than re-deriving:
 - Whether a metric placement is active: `active_placement()` (SQL) and
   `BoardMetric.retired` (Python) in `app/services/metrics.py`. Both count an
   inactive project or product.
+- Whether a metric has a value at a meeting: `has_value()` (SQL) and
+  `MetricValue.recorded` (Python). A comment or a colour set by hand is none.
 - Who still owes data for a meeting: `owing_by_meeting`, used by both the board
   and the dashboard.
 - Time: wall-clock dates and times are Europe/Warsaw via `app/core/time.py`;

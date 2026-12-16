@@ -12,7 +12,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
-from sqlalchemy import exists, func, select, tuple_, union
+from sqlalchemy import ColumnElement, exists, func, or_, select, tuple_, union
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, contains_eager
 
@@ -26,8 +26,9 @@ from app.core.exceptions import (
     DomainError,
     MeetingFrozenError,
     MetricRetiredError,
+    MetricValueWrongDomainError,
 )
-from app.core.metric_enums import DerivationKind, Direction, Status
+from app.core.metric_enums import Colour, DerivationKind, Direction, Status, ValueDomain
 from app.core.time import ORGANIZATION_TZ
 from app.models import BoardMetric as Placement
 from app.models import (
@@ -84,6 +85,20 @@ SPARKLINE_LENGTH = 12
 COMPARE_BACK = 4
 
 
+#: A RAG value's place from worst to best, to tell better from worse.
+_RAG_ORDER = (Colour.RED, Colour.AMBER, Colour.GREEN)
+
+
+def has_value() -> ColumnElement[bool]:
+    """Whether a `MetricValue` row holds a value, as SQL: a number or a RAG value.
+
+    A comment or a colour set by hand alone is none. Completeness, who owes
+    data and the dashboard's counts all ask this, so they cannot disagree;
+    `MetricValue.recorded` is its Python twin.
+    """
+    return or_(MetricValue.value.is_not(None), MetricValue.rag.is_not(None))
+
+
 @dataclass(frozen=True, slots=True)
 class Actor:
     """Who is recording a value, as far as the editing window cares."""
@@ -127,8 +142,9 @@ def record_value(
 
     Within the editing window anyone permitted may write. Outside it only an
     administrator may, with a reason, and the change is logged as a
-    correction in the same transaction. A write that clears all three
-    properties removes the entry, so the meeting no longer counts as having
+    correction in the same transaction. A RAG metric takes a RAG value in
+    place of a number and a colour set by hand. A write that clears every
+    property removes the entry, so the meeting no longer counts as having
     values.
     """
     placement = get_board_metric(session, team_id, metric_id)
@@ -137,6 +153,7 @@ def record_value(
     meeting = get_meeting(session, team_id, meeting_id)
     if placement.retired:
         raise MetricRetiredError(metric_id)
+    _require_the_metrics_domain(placement.metric, payload)
     correcting = meeting.date not in editable_meetings(_dates(session, team_id), today)
     if correcting:
         if not actor.is_admin:
@@ -152,15 +169,17 @@ def record_value(
                 meeting_id=meeting_id,
                 old_value=existing.value if existing else None,
                 old_manual_status=existing.manual_status if existing else None,
+                old_rag=existing.rag if existing else None,
                 old_comment=existing.comment if existing else None,
                 new_value=payload.value,
                 new_manual_status=payload.manual_status,
+                new_rag=payload.rag,
                 new_comment=payload.comment,
                 reason=payload.reason,
                 corrected_by_email=actor.email,
             )
         )
-    if payload.value is None and payload.manual_status is None and payload.comment is None:
+    if (payload.value, payload.manual_status, payload.rag, payload.comment) == (None,) * 4:
         if existing is not None:
             session.delete(existing)
     else:
@@ -185,6 +204,7 @@ def record_value(
         meeting_id=meeting_id,
         value=stored.value if stored else None,
         manual_status=stored.manual_status if stored else None,
+        rag=stored.rag if stored else None,
         comment=stored.comment if stored else None,
         status=_status(placement.metric, stored, threshold),
         set_by_hand=bool(stored and stored.manual_status),
@@ -192,6 +212,23 @@ def record_value(
         recorded_by_display_name=stored.recorded_by_display_name if stored else None,
         recorded_at=stored.recorded_at if stored else None,
     )
+
+
+def _require_the_metrics_domain(metric: Metric, payload: MetricValueWrite) -> None:
+    """Refuse a number or a hand-set colour for a RAG metric, and a RAG value for a number.
+
+    A RAG metric's write must name `rag`, null included: a client that does not
+    know of it would otherwise clear the status by saving a comment.
+    """
+    if metric.value_domain is ValueDomain.RAG:
+        refused = {"value": payload.value, "manual_status": payload.manual_status}
+    else:
+        refused = {"rag": payload.rag}
+    for field, given in refused.items():
+        if given is not None:
+            raise MetricValueWrongDomainError(field)
+    if metric.value_domain is ValueDomain.RAG and "rag" not in payload.model_fields_set:
+        raise MetricValueWrongDomainError("rag", "A RAG metric's write must carry rag.")
 
 
 def build_board(
@@ -240,7 +277,10 @@ def build_board(
         earlier = values.get((metric.id, four_back.id)) if four_back else None
         number_4 = earlier.value if earlier else None
         change_4 = _change(number, number_4)
-        if number is None:
+        rag = entry.rag if entry else None
+        previous_rag = before.rag if before else None
+        rag_4 = earlier.rag if earlier else None
+        if entry is None or not entry.recorded:
             missing.append(
                 MissingMetric(
                     metric_id=metric.id,
@@ -255,16 +295,23 @@ def build_board(
                 metric=MetricDefinitionRead.model_validate(placement),
                 threshold=read_threshold(threshold, metric.direction) if threshold else None,
                 value=number,
+                rag=rag,
                 status=_status(metric, entry, threshold),
                 set_by_hand=bool(entry and entry.manual_status),
                 comment=entry.comment if entry else None,
                 manual_status=entry.manual_status if entry else None,
                 previous=previous_number,
                 change=change,
-                improvement=_improvement(metric.direction, change),
+                previous_rag=previous_rag,
+                improvement=_improvement(metric.direction, change)
+                if metric.value_domain is ValueDomain.NUMBER
+                else _rag_improvement(rag, previous_rag),
                 previous_4=number_4,
                 change_4=change_4,
-                improvement_4=_improvement(metric.direction, change_4),
+                previous_4_rag=rag_4,
+                improvement_4=_improvement(metric.direction, change_4)
+                if metric.value_domain is ValueDomain.NUMBER
+                else _rag_improvement(rag, rag_4),
                 sparkline=[
                     _sparkline_point(metric, m, values.get((metric.id, m.id)), versions[metric.id])
                     for m in window
@@ -448,7 +495,7 @@ def owing_by_meeting(session: Session, meeting_ids: Sequence[uuid.UUID]) -> dict
     """How many people owe data for each of these meetings. One statement.
 
     The distinct employees among the owners of the active metrics on the
-    meeting's team's board that have no number there, and the current
+    meeting's team's board that have no value there, and the current
     members of the team who have not answered its pulse check. A metric
     without an owner adds no one; an owner counts whether or not they are
     still a member; a former member is not chased for the pulse check. The
@@ -465,7 +512,7 @@ def owing_by_meeting(session: Session, meeting_ids: Sequence[uuid.UUID]) -> dict
             ~exists().where(
                 MetricValue.meeting_id == Meeting.id,
                 MetricValue.metric_id == Placement.metric_id,
-                MetricValue.value.is_not(None),
+                has_value(),
             ),
         )
     )
@@ -515,6 +562,7 @@ def build_trend(session: Session, team_id: uuid.UUID, metric_id: uuid.UUID) -> M
                 meeting_id=meeting.id,
                 date=meeting.date,
                 value=entry.value if entry else None,
+                rag=entry.rag if entry else None,
                 status=_status(metric, entry, threshold),
                 set_by_hand=bool(entry and entry.manual_status),
                 manual_status=entry.manual_status if entry else None,
@@ -540,6 +588,7 @@ def _upsert(
     fields = {
         "value": payload.value,
         "manual_status": payload.manual_status,
+        "rag": payload.rag,
         "comment": payload.comment,
         "recorded_by_email": actor_email,
     }
@@ -588,7 +637,9 @@ def _status(metric: Metric, entry: MetricValue | None, threshold: MetricThreshol
         metric.direction,
         entry.value if entry else None,
         entry.manual_status if entry else None,
-        bounds_of(metric.direction, threshold) if threshold else None,
+        # A RAG metric has no direction, and no threshold to resolve by it.
+        bounds_of(metric.direction, threshold) if threshold and metric.direction else None,
+        entry.rag if entry else None,
     )
 
 
@@ -602,6 +653,7 @@ def _sparkline_point(
         meeting_id=meeting.id,
         date=meeting.date,
         value=entry.value if entry else None,
+        rag=entry.rag if entry else None,
         status=_status(metric, entry, threshold_in_force(versions, meeting.date)),
     )
 
@@ -611,11 +663,18 @@ def _change(number: Decimal | None, earlier: Decimal | None) -> Decimal | None:
     return number - earlier if number is not None and earlier is not None else None
 
 
-def _improvement(direction: Direction, change: Decimal | None) -> bool | None:
+def _improvement(direction: Direction | None, change: Decimal | None) -> bool | None:
     """Whether a change is for the better: None for a band, or when nothing moved."""
     if change is None or change == 0 or direction is Direction.WITHIN_BAND:
         return None
     return change > 0 if direction is Direction.HIGHER_IS_BETTER else change < 0
+
+
+def _rag_improvement(rag: Colour | None, earlier: Colour | None) -> bool | None:
+    """Whether a RAG value is better than an earlier one: None when equal or either is missing."""
+    if rag is None or earlier is None or rag == earlier:
+        return None
+    return _RAG_ORDER.index(rag) > _RAG_ORDER.index(earlier)
 
 
 def _owner(placement: Placement) -> OwnerRead | None:

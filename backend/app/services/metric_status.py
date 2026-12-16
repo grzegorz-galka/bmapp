@@ -104,23 +104,30 @@ def bounds_of(direction: Direction, version: TargetVersion) -> ResolvedBounds:
 
 
 def status_of(
-    direction: Direction,
+    direction: Direction | None,
     value: Decimal | None,
     manual_status: Colour | None,
     threshold: Bounds | None,
+    rag: Colour | None = None,
 ) -> Status:
     """The status of a value: a colour, no data, or no threshold.
+
+    A RAG metric's value is its status; such a metric has no direction, number
+    or threshold, so without a RAG value it has no data.
 
     A colour set by hand wins even with no number, since it is how a member
     says what the number cannot. Boundaries count as the better zone: 95
     against "green from 95" is green.
     """
+    if rag is not None:
+        return Status(rag.value)
     if manual_status is not None:
         return Status(manual_status.value)
     if value is None:
         return Status.NO_DATA
     if threshold is None:
         return Status.NO_THRESHOLD
+    assert direction is not None  # only a RAG metric has none, and it holds no number
     if _within(value, *_green(direction, threshold)):
         return Status.GREEN
     if _within(value, *_amber(direction, threshold)):

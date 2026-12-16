@@ -34,7 +34,9 @@ import {
   toDerivationWrite,
   type DerivationDraft,
 } from './DerivationEditor';
+import { Choice } from './Choice';
 import { GroupSelect, HiddenSwitch, InheritedDefinition, OwnerSelect } from './MetricForm';
+import { describeDirection } from './display';
 import { prefillFromSources, type Prefill } from './prefill';
 import { metricsQueryKey, useAddMetric } from './useMetrics';
 import controls from '../../styles/controls.module.css';
@@ -189,7 +191,10 @@ export function CreateMetricDialog({
 
   // Only active types are offered; a retired one cannot be chosen.
   const catalogue = useMetricTypes();
-  const types = catalogue.data?.filter((type) => !type.retired);
+  // A derived metric is worked out as a number, so it is offered no RAG type.
+  const types = catalogue.data?.filter(
+    (type) => !type.retired && (source !== 'derivation' || type.value_domain === 'number'),
+  );
   const projects = useProjects(teamId, !fixedSource && source === 'project');
   const products = useProducts(teamId, !fixedSource && source === 'product');
   const derived = source === 'derivation' && derivation.kind !== null;
@@ -200,11 +205,17 @@ export function CreateMetricDialog({
       : {};
 
   // What the user set wins; otherwise a shared type is pre-selected, if it is still offered.
+  // A RAG type chosen before the source became a derivation is dropped. Any other choice is
+  // kept even once retired or deleted, for the server to refuse: without its type the metric
+  // would be created as a number of its own, for good.
+  const typeOf = (id: string | null | undefined) =>
+    catalogue.data?.find((candidate) => candidate.id === id);
+  const dropped = source === 'derivation' && typeOf(edited.typeId)?.value_domain === 'rag';
   const typeId =
-    'typeId' in edited
-      ? (edited.typeId ?? null)
-      : (types?.find((type) => type.id === prefill.typeId)?.id ?? null);
-  const type = types?.find((candidate) => candidate.id === typeId);
+    edited.typeId === undefined || dropped
+      ? (types?.find((candidate) => candidate.id === prefill.typeId)?.id ?? null)
+      : edited.typeId;
+  const type = typeOf(typeId);
   const name = edited.name ?? type?.name ?? '';
   const unit = edited.unit ?? prefill.unit ?? '';
   const decimals = edited.decimals ?? prefill.decimals ?? 0;
@@ -491,7 +502,7 @@ export function CreateMetricDialog({
                 id={`new-metric-type-${candidate.id}`}
                 group="new-metric-type"
                 label={candidate.name}
-                description={[candidate.unit, t(`direction.${candidate.direction}`)]
+                description={[candidate.unit, describeDirection(t, candidate.direction)]
                   .filter(Boolean)
                   .join(' · ')}
                 checked={typeId === candidate.id}
@@ -500,7 +511,9 @@ export function CreateMetricDialog({
             ))}
           </>
         )}
-        {type && <InheritedDefinition id="new-metric-type-definition" inherited={type} />}
+        {type && (
+          <InheritedDefinition id="new-metric-type-definition" inherited={type} meanings={type} />
+        )}
         {typeError && (
           <p role="alert" className={teamStyles.error}>
             {typeError}
@@ -537,7 +550,7 @@ export function CreateMetricDialog({
           )}
         </div>
         {type ? (
-          <InheritedDefinition id="new-metric-inherited" inherited={type} />
+          <InheritedDefinition id="new-metric-inherited" inherited={type} meanings={type} />
         ) : (
           <>
             {prefilled && (
@@ -640,44 +653,6 @@ export function CreateMetricDialog({
       </>
     );
   }
-}
-
-/** One radio button of a step's choice, named by its label and described by its hint. */
-function Choice({
-  id,
-  group,
-  label,
-  description,
-  checked,
-  onChange,
-}: {
-  id: string;
-  group: string;
-  label: string;
-  description?: string;
-  checked: boolean;
-  onChange: () => void;
-}) {
-  return (
-    <div className={own.choice}>
-      <input
-        id={id}
-        type="radio"
-        name={group}
-        checked={checked}
-        aria-describedby={description ? `${id}-hint` : undefined}
-        onChange={onChange}
-      />
-      <span>
-        <label htmlFor={id}>{label}</label>
-        {description && (
-          <span id={`${id}-hint`} className={own.choiceHint}>
-            {description}
-          </span>
-        )}
-      </span>
-    </div>
-  );
 }
 
 /**

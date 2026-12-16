@@ -454,6 +454,85 @@ class MetricNotTypeLinkedError(DomainError):
         super().__init__(f"Metric {metric_id} is linked to no metric type.")
 
 
+class MetricDomainImmutableError(DomainError):
+    """Raised when a request changes whether a metric or type holds a number or a RAG status.
+
+    Every recorded value is read through it, so it is fixed as the direction is.
+    """
+
+    status_code = 409
+    field = "value_domain"
+    code = "metric_domain.immutable"
+
+    def __init__(self) -> None:
+        super().__init__("What a metric's values are cannot change; add a new metric instead.")
+
+
+class MetricRagTypeRequiredError(DomainError):
+    """Raised when a RAG metric is added without a metric type."""
+
+    status_code = 409
+    field = "metric_type_id"
+    code = "metric.rag_type_required"
+
+    def __init__(self) -> None:
+        super().__init__("A RAG metric follows a RAG metric type; choose one.")
+
+
+class MetricRagDetachError(DomainError):
+    """Raised when a RAG metric is detached from its type."""
+
+    status_code = 409
+    code = "metric.rag_detach"
+
+    def __init__(self, metric_id: object) -> None:
+        super().__init__(f"Metric {metric_id} holds a RAG status and keeps its type.")
+
+
+class MetricTypeRagDefinitionError(DomainError):
+    """Raised when a RAG type is given a unit, decimals or a direction."""
+
+    status_code = 409
+    code = "metric_type.rag_definition"
+
+    def __init__(self, field: str) -> None:
+        super().__init__(f"A RAG status has no {field}.", field)
+
+
+class MetricTypeMeaningNotRagError(DomainError):
+    """Raised when a type that holds a number is given what a colour means."""
+
+    status_code = 409
+    code = "metric_type_meaning.not_rag"
+
+    def __init__(self, field: str) -> None:
+        super().__init__("Only a RAG type says what its colours mean.", field)
+
+
+class ThresholdRagTypeError(DomainError):
+    """Raised when a threshold version is recorded for a RAG type."""
+
+    status_code = 409
+    code = "threshold.rag_type"
+
+    def __init__(self) -> None:
+        super().__init__("A RAG status is its own colour and takes no threshold.")
+
+
+class MetricValueWrongDomainError(DomainError):
+    """Raised when a write does not fit the metric's domain.
+
+    A number for a RAG metric, a RAG value for a number, or a RAG metric's
+    write that does not say what its RAG value is.
+    """
+
+    status_code = 409
+    code = "metric_value.wrong_domain"
+
+    def __init__(self, field: str, message: str | None = None) -> None:
+        super().__init__(message or f"This metric takes no {field}.", field)
+
+
 class DuplicateMetricGroupNameError(DomainError):
     """Raised when a board already has a group of that name, ignoring case."""
 
@@ -557,6 +636,16 @@ class DerivationSourceDuplicateError(DomainError):
         super().__init__(
             "This metric on this team is already a source.", f"derivation.sources[{index}]"
         )
+
+
+class DerivationSourceRagMetricError(DomainError):
+    """Raised when a derivation that computes with numbers names a RAG metric as a source."""
+
+    status_code = 422
+    code = "derivation_source.rag_metric"
+
+    def __init__(self, index: int) -> None:
+        super().__init__("A RAG metric has no number to read.", f"derivation.sources[{index}]")
 
 
 class DerivationSourceWeightRequiredError(DomainError):
@@ -937,3 +1026,14 @@ class DerivationProductMetricError(DomainError):
 
     def __init__(self) -> None:
         super().__init__("A product's metric is never derived.")
+
+
+class DerivationRagMetricError(DomainError):
+    """Raised when a RAG metric is given a derivation."""
+
+    status_code = 409
+    field = "derivation"
+    code = "derivation.rag_metric"
+
+    def __init__(self) -> None:
+        super().__init__("A RAG metric is never derived.")

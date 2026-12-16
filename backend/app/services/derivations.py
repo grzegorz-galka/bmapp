@@ -22,12 +22,13 @@ from app.core.exceptions import (
     DerivationSourceCountError,
     DerivationSourceDuplicateError,
     DerivationSourceNotFoundError,
+    DerivationSourceRagMetricError,
     DerivationSourceSelfError,
     DerivationSourceWeightInvalidError,
     DerivationSourceWeightRequiredError,
     MetricDerivationSourceError,
 )
-from app.core.metric_enums import DerivationKind
+from app.core.metric_enums import DerivationKind, ValueDomain
 from app.models import BoardMetric, Metric, MetricDerivationSource
 from app.schemas.metric import DerivationWrite, fits_a_stored_number
 
@@ -106,7 +107,7 @@ def check_derivation(
     """Refuse a derivation with the wrong number of sources, or a source that cannot be.
 
     Each source is checked in order - on its board, not the metric itself,
-    not given before, weighted if and only if the kind is a weighted mean -
+    not given before, holding a number, weighted if and only if the kind is a weighted mean -
     and the first that fails is reported against itself.
     `metric_id` is none for a metric not yet added, which cannot name itself.
     One statement however many sources there are.
@@ -115,13 +116,14 @@ def check_derivation(
     if len(sources) == 0 or (derivation.kind is DerivationKind.DELTA and len(sources) != 1):
         raise DerivationSourceCountError(derivation.kind, len(sources))
     pairs = [(source.team_id, source.metric_id) for source in sources]
-    placed = set(
-        session.execute(
-            select(BoardMetric.team_id, BoardMetric.metric_id).where(
-                tuple_(BoardMetric.team_id, BoardMetric.metric_id).in_(pairs)
-            )
+    placed = {
+        (placed_team, placed_metric): domain
+        for placed_team, placed_metric, domain in session.execute(
+            select(BoardMetric.team_id, BoardMetric.metric_id, Metric.value_domain)
+            .join(Metric, Metric.id == BoardMetric.metric_id)
+            .where(tuple_(BoardMetric.team_id, BoardMetric.metric_id).in_(pairs))
         ).tuples()
-    )
+    }
     seen: set[tuple[uuid.UUID, uuid.UUID]] = set()
     for index, pair in enumerate(pairs):
         if pair not in placed:
@@ -131,6 +133,8 @@ def check_derivation(
         if pair in seen:
             raise DerivationSourceDuplicateError(index)
         seen.add(pair)
+        if placed[pair] is ValueDomain.RAG:
+            raise DerivationSourceRagMetricError(index)
         _check_weight(derivation.kind, index, sources[index].weight)
 
 

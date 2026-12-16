@@ -29,8 +29,9 @@ from app.core.exceptions import (
     ThresholdShapeError,
     ThresholdToleranceNegativeError,
 )
-from app.core.metric_enums import Colour, DerivationKind, Direction, Status
+from app.core.metric_enums import Colour, DerivationKind, Direction, Status, ValueDomain
 from app.models import (
+    COLOUR_MEANING_MAX_LENGTH,
     METRIC_DECIMALS_MAX,
     METRIC_GROUP_MAX_LENGTH,
     METRIC_NAME_MAX_LENGTH,
@@ -123,6 +124,22 @@ class _MetricFields(BaseModel):
         return value
 
 
+class _MetricTypeFields(_MetricFields):
+    """What a metric type's fields share besides a metric's: what its colours mean."""
+
+    @field_validator("green_meaning", "amber_meaning", "red_meaning", check_fields=False)
+    @classmethod
+    def meaning_trimmed_and_bounded(cls, value: str | None) -> str | None:
+        meaning = _strip_or_none(value)
+        if meaning is not None and len(meaning) > COLOUR_MEANING_MAX_LENGTH:
+            raise PydanticCustomError(
+                "metric_type_meaning.too_long",
+                "What a colour means must be at most {max_length} characters.",
+                {"max_length": COLOUR_MEANING_MAX_LENGTH},
+            )
+        return meaning
+
+
 class DerivationSourceWrite(BaseModel):
     """One source of a derivation: a metric on the named team's board."""
 
@@ -164,6 +181,9 @@ class MetricCreate(_MetricFields):
     name: str | None = Field(default=None, validate_default=True)
     unit: str = ""
     decimals: int = 0
+    #: A metric takes its type's. Accepted only so that asking for a RAG metric
+    #: without a type, or for a domain beside one, can be refused by name.
+    value_domain: ValueDomain | None = None
     direction: Direction | None = Field(default=None, validate_default=True)
     group_id: uuid.UUID | None = None
     owner_employee_id: uuid.UUID | None = None
@@ -179,7 +199,13 @@ class MetricCreate(_MetricFields):
     @field_validator("name", "direction")
     @classmethod
     def required_without_a_type(cls, value: object, info: ValidationInfo) -> object:
-        """A metric of no type names its own name and direction; a type gives both."""
+        """A metric of no type names its own name and direction; a type gives both.
+
+        A RAG metric has no direction to ask for: without a type the service
+        refuses it for that instead.
+        """
+        if info.field_name == "direction" and info.data.get("value_domain") is ValueDomain.RAG:
+            return value
         if value is None and info.data.get("metric_type_id") is None:
             raise PydanticCustomError(GENERIC_ERROR_CODE, "Required unless a metric type is given.")
         return value
@@ -208,8 +234,8 @@ class MetricChange(_MetricFields):
     `group_id: null` takes the metric out of every group and `owner_employee_id:
     null` clears the owner and `derivation: null` removes the derivation; a
     derivation given replaces the one there. The other properties always have
-    a value, so null is refused for them. `direction` is accepted only so that
-    changing it can be refused by name. A metric's order changes through the
+    a value, so null is refused for them. `direction` and `value_domain` are
+    accepted only so that changing them can be refused by name. A metric's order changes through the
     board's layout.
     """
 
@@ -221,9 +247,10 @@ class MetricChange(_MetricFields):
     owner_employee_id: uuid.UUID | None = None
     retired: bool | None = None
     hidden: bool | None = None
+    value_domain: ValueDomain | None = None
     derivation: DerivationWrite | None = None
 
-    @field_validator("name", "unit", "decimals", "direction", "retired", "hidden")
+    @field_validator("name", "unit", "decimals", "direction", "retired", "hidden", "value_domain")
     @classmethod
     def not_null(cls, value: object) -> object:
         if value is None:
@@ -231,31 +258,52 @@ class MetricChange(_MetricFields):
         return value
 
 
-class MetricTypeCreate(_MetricFields):
+class MetricTypeCreate(_MetricTypeFields):
     """A request to add a metric type to the company-wide catalogue.
 
     Only the definition: a type has no owner, group, placement or derivation.
+    A RAG type takes a name and what its colours mean; whether a field of the
+    other domain was sent is checked by the service.
     """
 
     name: str
     unit: str = ""
     decimals: int = 0
-    direction: Direction
+    #: Declared before `direction`, so that its validator sees it.
+    value_domain: ValueDomain = ValueDomain.NUMBER
+    direction: Direction | None = Field(default=None, validate_default=True)
+    green_meaning: str | None = None
+    amber_meaning: str | None = None
+    red_meaning: str | None = None
+
+    @field_validator("direction")
+    @classmethod
+    def required_for_a_number(
+        cls, value: Direction | None, info: ValidationInfo
+    ) -> Direction | None:
+        if value is None and info.data.get("value_domain") is ValueDomain.NUMBER:
+            raise PydanticCustomError(GENERIC_ERROR_CODE, "Required unless the type is RAG.")
+        return value
 
 
-class MetricTypeChange(_MetricFields):
+class MetricTypeChange(_MetricTypeFields):
     """A partial change to a metric type. A key that is absent is left alone.
 
-    `direction` is accepted only so that changing it can be refused by name.
+    `direction` and `value_domain` are accepted only so that changing them
+    can be refused by name. A null or blank meaning clears it.
     """
 
     name: str | None = None
     unit: str | None = None
     decimals: int | None = None
     direction: Direction | None = None
+    value_domain: ValueDomain | None = None
     retired: bool | None = None
+    green_meaning: str | None = None
+    amber_meaning: str | None = None
+    red_meaning: str | None = None
 
-    @field_validator("name", "unit", "decimals", "direction", "retired")
+    @field_validator("name", "unit", "decimals", "direction", "value_domain", "retired")
     @classmethod
     def not_null(cls, value: object) -> object:
         if value is None:
@@ -441,13 +489,17 @@ def _ordered(*bounds: Decimal | None) -> bool:
 class MetricValueWrite(BaseModel):
     """What is recorded for a metric at a meeting. Replaces what was there.
 
-    The three properties are required, null included, so a write is never
-    ambiguous between "leave alone" and "clear". `reason` is read only for an
-    administrator's correction at a frozen meeting.
+    The first three properties are required, null included, so a write is never
+    ambiguous between "leave alone" and "clear". `rag` is a RAG metric's value,
+    and then the number and the colour set by hand are null. It may be left out
+    for a number metric only, which `record_value` checks. `reason` is read only
+    for an administrator's correction at a frozen meeting.
     """
 
     value: ExactDecimal | None
     manual_status: Colour | None
+    #: Declared before `comment`, so that its validator sees it.
+    rag: Colour | None = None
     comment: str | None
     reason: str | None = None
 
@@ -463,11 +515,16 @@ class MetricValueWrite(BaseModel):
 
     @field_validator("comment")
     @classmethod
-    def comment_with_a_colour_set_by_hand(
-        cls, value: str | None, info: ValidationInfo
-    ) -> str | None:
-        """A colour set by hand needs a comment: it says what the number does not."""
+    def comment_with_a_colour(cls, value: str | None, info: ValidationInfo) -> str | None:
+        """A colour set by hand needs a comment: it says what the number does not.
+
+        A RAG value needs one unless it is green: a team must say what is wrong.
+        """
         comment = _strip_or_none(value)
+        if comment is None and info.data.get("rag") in (Colour.AMBER, Colour.RED):
+            raise PydanticCustomError(
+                "metric_value.comment_required", "Red and amber need a comment."
+            )
         if comment is None and info.data.get("manual_status") is not None:
             raise PydanticCustomError(
                 "metric_value.comment_required", "A colour set by hand needs a comment."
@@ -554,6 +611,14 @@ class MetricProductRead(BaseModel):
     active: bool
 
 
+class LinkedMetricTypeRead(NamedRead):
+    """The type a metric is linked to, and for a RAG type what its colours mean."""
+
+    green_meaning: str | None
+    amber_meaning: str | None
+    red_meaning: str | None
+
+
 class _MetricParentRead(BaseModel):
     """The project or product a metric belongs to besides its board, or neither."""
 
@@ -602,7 +667,9 @@ class MetricDefinitionRead(_MetricParentRead):
     name: str
     unit: str
     decimals: int
-    direction: Direction
+    value_domain: ValueDomain
+    #: None exactly for a RAG metric.
+    direction: Direction | None
     #: The board's group the metric is in, or none: it is then ungrouped.
     group: MetricGroupRead | None
     #: Within its group, or among the ungrouped metrics.
@@ -612,7 +679,7 @@ class MetricDefinitionRead(_MetricParentRead):
     #: Hidden on this board: active and recorded, but shown as no tile.
     hidden: bool
     #: The metric type the metric follows, or none.
-    metric_type: NamedRead | None
+    metric_type: LinkedMetricTypeRead | None
     #: How the number is worked out from other metrics, or none.
     derivation: DerivationRead | None = None
 
@@ -630,7 +697,13 @@ class MetricTypeRead(BaseModel):
     name: str
     unit: str
     decimals: int
-    direction: Direction
+    value_domain: ValueDomain
+    #: None exactly for a RAG type.
+    direction: Direction | None
+    #: What each colour of a RAG type means, or none.
+    green_meaning: str | None
+    amber_meaning: str | None
+    red_meaning: str | None
     retired: bool
     #: The version in force today, or none.
     threshold: ThresholdRead | None
@@ -675,6 +748,7 @@ class MetricValueRead(BaseModel):
     meeting_id: uuid.UUID
     value: ExactDecimal | None
     manual_status: Colour | None
+    rag: Colour | None
     comment: str | None
     status: Status
     set_by_hand: bool
@@ -690,6 +764,7 @@ class SparklinePoint(BaseModel):
     meeting_id: uuid.UUID
     date: datetime.date
     value: ExactDecimal | None
+    rag: Colour | None
     status: Status
 
 
@@ -699,6 +774,8 @@ class BoardMetric(BaseModel):
     metric: MetricDefinitionRead
     threshold: ThresholdRead | None
     value: ExactDecimal | None
+    #: A RAG metric's value; its number, changes and threshold are then none.
+    rag: Colour | None
     status: Status
     set_by_hand: bool
     comment: str | None
@@ -706,17 +783,20 @@ class BoardMetric(BaseModel):
     #: The number at the team's immediately preceding meeting, if it has one.
     previous: ExactDecimal | None
     change: ExactDecimal | None
-    #: True or False for a one-sided metric; None for a band, or with no change.
+    #: The RAG value at that meeting, if it has one.
+    previous_rag: Colour | None
+    #: True or False for a one-sided or RAG metric; None for a band, or with no change.
     improvement: bool | None
     #: The number at the team's meeting four meetings before this one, if it has one.
     previous_4: ExactDecimal | None
     change_4: ExactDecimal | None
+    previous_4_rag: Colour | None
     improvement_4: bool | None
     sparkline: list[SparklinePoint]
 
 
 class MissingMetric(_MetricParentRead):
-    """An active metric with no number yet at a meeting, labelled with its project or product."""
+    """An active metric with no value yet at a meeting, labelled with its project or product."""
 
     metric_id: uuid.UUID
     name: str
@@ -724,7 +804,7 @@ class MissingMetric(_MetricParentRead):
 
 
 class Completeness(BaseModel):
-    """How many active metrics have a number at a meeting, which do not, and who owes data."""
+    """How many active metrics have a value at a meeting, which do not, and who owes data."""
 
     recorded: int
     total: int
@@ -748,6 +828,7 @@ class TrendPoint(BaseModel):
     meeting_id: uuid.UUID
     date: datetime.date
     value: ExactDecimal | None
+    rag: Colour | None
     status: Status
     set_by_hand: bool
     manual_status: Colour | None
@@ -764,9 +845,11 @@ class CorrectionRead(BaseModel):
     meeting_id: uuid.UUID
     old_value: ExactDecimal | None
     old_manual_status: Colour | None
+    old_rag: Colour | None
     old_comment: str | None
     new_value: ExactDecimal | None
     new_manual_status: Colour | None
+    new_rag: Colour | None
     new_comment: str | None
     reason: str
     corrected_by_email: str

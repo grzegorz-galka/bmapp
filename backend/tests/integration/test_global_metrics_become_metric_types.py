@@ -4,7 +4,8 @@ Migration 0015 is run against a database of its own: migrated to 0014, loaded
 in SQL with global metrics shaped as the deployed data has them, and then
 upgraded. What each board showed before is worked out from the 0014 rows by
 the same status rule the application uses; what it shows after is read
-through the API, bound to that database. The shared test database is never
+through the API, bound to that database and so upgraded on to head, whose
+schema the application expects. The shared test database is never
 touched, so it stays at head for the rest of the suite.
 """
 
@@ -26,6 +27,7 @@ from alembic import command
 from app.core.metric_enums import Direction
 from app.services.metric_status import bounds_of, status_of, threshold_in_force
 from tests.conftest import _test_database_url
+from tests.integration.metric_types_api import linked_type
 
 ACTOR = "seed@pse.pl"
 DATES = ("2026-09-23", "2026-09-30", "2026-10-07", "2026-10-14")
@@ -248,6 +250,11 @@ def _get(client: TestClient, url: str) -> Any:
     return response.json()
 
 
+def _numeric_types(client: TestClient) -> list[Any]:
+    """The catalogue without the RAG type a later migration adds."""
+    return [t for t in _get(client, "/metric-types") if t["value_domain"] == "number"]
+
+
 def _metric_named(client: TestClient, team: uuid.UUID, name: str) -> Any:
     [metric] = [m for m in _get(client, f"/teams/{team}/metrics") if m["name"] == name]
     return metric
@@ -310,10 +317,10 @@ def test_a_global_metric_on_two_boards(
         billing: ["red", "green", "green", "amber"],
     }
 
-    command.upgrade(config, "0015")
+    command.upgrade(config, "head")
     client = api_on(engine)
 
-    [metric_type] = _get(client, "/metric-types")
+    [metric_type] = _numeric_types(client)
     assert (metric_type["id"], metric_type["name"], metric_type["retired"]) == (
         str(availability),
         "Availability",
@@ -333,7 +340,7 @@ def test_a_global_metric_on_two_boards(
     theirs = _metric_named(client, billing, "Availability")
     assert len({ours["id"], theirs["id"], str(availability)}) == 3
     for metric in (ours, theirs):
-        assert metric["metric_type"] == {"id": str(availability), "name": "Availability"}
+        assert metric["metric_type"] == linked_type(str(availability), "Availability")
     assert (ours["group"]["name"], ours["position"], ours["owner"]["email"], ours["hidden"]) == (
         "Ops",
         1,
@@ -378,10 +385,10 @@ def test_a_global_metric_retired_in_the_catalogue(
         legacy = _metric(connection, None, "Legacy uptime", retired=True)
         _place(connection, platform, legacy)
 
-    command.upgrade(config, "0015")
+    command.upgrade(config, "head")
     client = api_on(engine)
 
-    [metric_type] = _get(client, "/metric-types")
+    [metric_type] = _numeric_types(client)
     assert (metric_type["id"], metric_type["retired"]) == (str(legacy), True)
     metric = _metric_named(client, platform, "Legacy uptime")
     assert (metric["retired"], metric["metric_type"]["id"]) == (True, str(legacy))
@@ -426,7 +433,7 @@ def test_a_derivation_reading_another_teams_global_metric(
             {"derived": derived},
         ).scalar_one()
 
-    command.upgrade(config, "0015")
+    command.upgrade(config, "head")
     client = api_on(engine)
 
     source = _metric_named(client, ckip, "Availability")

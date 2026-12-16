@@ -47,7 +47,11 @@ def _read(entry: MetricTypeEntry) -> MetricTypeRead:
         name=metric_type.name,
         unit=metric_type.unit,
         decimals=metric_type.decimals,
+        value_domain=metric_type.value_domain,
         direction=metric_type.direction,
+        green_meaning=metric_type.green_meaning,
+        amber_meaning=metric_type.amber_meaning,
+        red_meaning=metric_type.red_meaning,
         retired=metric_type.retired,
         threshold=(
             read_threshold(entry.threshold, metric_type.direction) if entry.threshold else None

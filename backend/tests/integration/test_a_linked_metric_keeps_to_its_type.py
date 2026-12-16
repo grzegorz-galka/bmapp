@@ -10,6 +10,7 @@ from tests.integration.metric_types_api import (
     add_linked_metric,
     add_type,
     add_type_threshold,
+    linked_type,
     type_thresholds_of,
 )
 from tests.integration.metrics_api import add_group, add_metric, metrics_of, placement
@@ -60,7 +61,7 @@ def test_a_linked_metric_is_renamed_and_regrouped(
         True,
     )
     assert changed["owner"]["email"] == MEMBER
-    assert changed["metric_type"] == {"id": metric_type["id"], "name": "Availability"}
+    assert changed["metric_type"] == linked_type(metric_type["id"], "Availability")
 
 
 @pytest.mark.parametrize(("field", "value"), [("unit", "pct"), ("decimals", 1)])

@@ -421,6 +421,28 @@ export const en = {
     // Where a person would be named while names are hidden for screen sharing.
     nameHidden: 'Name hidden',
   },
+  // A metric whose value is red, amber or green itself.
+  rag: {
+    kind: 'RAG status',
+    kindLegend: 'What does a metric of this type hold?',
+    kindNumber: 'A number',
+    kindRag: 'A RAG status',
+    kindNumberHint: 'Judged green, amber or red by its threshold.',
+    kindRagHint: 'Red, amber or green is the value itself. No unit, direction or threshold.',
+    noStatus: 'No status',
+    valueLabel: 'RAG status: {{name}}',
+    commentNeeded: '{{status}} needs a comment. Nothing is saved until there is one.',
+    was: 'was {{status}}',
+    meaning: '{{status}}: {{meaning}}',
+    chartData: 'The statuses behind the chart',
+    meaningsLegend: 'What the colours mean',
+    meaningsHint:
+      'Optional, up to 200 characters each. Shown as written while recording and on the board.',
+    green_meaning: 'What green means',
+    amber_meaning: 'What amber means',
+    red_meaning: 'What red means',
+    noMeanings: 'The meaning of the colours is not described.',
+  },
   tile: {
     // A tile's badge: the target of the threshold in force, its status in words.
     target: 'Target: {{target}}',
@@ -469,7 +491,7 @@ export const en = {
     // Colon form, as elsewhere: Polish declines nouns after numerals.
     completeness: 'Recorded: {{recorded}} of {{total}}',
     missing: 'Still missing',
-    allRecorded: 'Every metric has a number.',
+    allRecorded: 'Every metric has a value.',
     missingOwner: '{{name}} ({{owner}})',
     previous: 'Last meeting: {{value}}',
     metricColumn: 'Metric',
@@ -762,7 +784,7 @@ export const en = {
     viewSwitchLabel: 'Board view',
     // The badge counts answers, as the sample shows it: "Pulse check 7/11".
     switchCount: 'Pulse check {{answered}}/{{members}}',
-    // The same badge for the metrics: how many have a number at this meeting.
+    // The same badge for the metrics: how many have a value at this meeting.
     metricsCount: 'Metrics {{recorded}}/{{total}}',
     loading: 'Loading the pulse check…',
     loadFailed: 'Could not load the pulse check.',
@@ -988,7 +1010,7 @@ export const en = {
     'threshold_tolerance.negative': 'A tolerance cannot be below 0.',
     'metric_value.out_of_range':
       'A value must be under 1,000,000,000,000,000 and have at most 6 decimal places.',
-    'metric_value.comment_required': 'A colour set by hand needs a comment.',
+    'metric_value.comment_required': 'This colour needs a comment.',
     'metric_value.meeting_frozen': 'This meeting can no longer be edited.',
     'metric_value_reason.blank': 'Give a reason for the correction.',
     'derivation.source_count':
@@ -1054,6 +1076,17 @@ export const en = {
     'metric.type_linked':
       'This metric follows its metric type: its unit, decimals, direction and thresholds are changed on the type, or detach the metric first.',
     'metric.not_type_linked': 'This metric is not linked to a metric type.',
+    'metric_domain.immutable':
+      'What a metric’s values are cannot change. Add a new metric instead.',
+    'metric.rag_type_required': 'A RAG metric follows a metric type. Choose one.',
+    'metric.rag_detach': 'A RAG metric keeps its metric type.',
+    'metric_type.rag_definition': 'A RAG status has no unit, decimals or direction.',
+    'metric_type_meaning.too_long': 'Use at most 200 characters.',
+    'metric_type_meaning.not_rag': 'Only a RAG type describes its colours.',
+    'threshold.rag_type': 'A RAG status takes no threshold.',
+    'metric_value.wrong_domain': 'This metric does not take this kind of value.',
+    'derivation.rag_metric': 'A RAG metric cannot be derived.',
+    'derivation_source.rag_metric': 'A RAG metric has no number to derive from.',
   },
 } as const;
 

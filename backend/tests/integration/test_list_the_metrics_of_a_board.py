@@ -10,7 +10,12 @@ from sqlalchemy.orm import Session
 
 from app.models import BoardMetric
 from tests.integration.meetings_api import error_of
-from tests.integration.metric_types_api import add_linked_metric, add_type, add_type_threshold
+from tests.integration.metric_types_api import (
+    add_linked_metric,
+    add_type,
+    add_type_threshold,
+    linked_type,
+)
 from tests.integration.metrics_api import (
     add_group,
     add_metric,
@@ -110,7 +115,7 @@ def test_linked_and_unlinked_metrics_are_listed_together(
     first, second = metrics_of(client, team["id"])
 
     assert (first["id"], first["team_id"]) == (linked["id"], team["id"])
-    assert first["metric_type"] == {"id": availability["id"], "name": "Availability"}
+    assert first["metric_type"] == linked_type(availability["id"], "Availability")
     assert placement(first) == ("Operations", 0)
     assert (first["threshold"]["green_lo"], first["threshold"]["amber_lo"]) == ("99.5", "99")
     assert (second["id"], second["metric_type"]) == (own["id"], None)

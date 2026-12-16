@@ -63,7 +63,7 @@ from app.schemas.dashboard import (
 from app.services import names
 from app.services.item_lifecycle import is_overdue
 from app.services.meetings import propose_next, to_instant, to_wall_clock
-from app.services.metric_values import editable_meetings, owing_by_meeting
+from app.services.metric_values import editable_meetings, has_value, owing_by_meeting
 from app.services.metrics import active_placement
 
 
@@ -287,7 +287,7 @@ def _active_metrics(session: Session, team_ids: Sequence[uuid.UUID]) -> dict[uui
 def _recorded(session: Session, meeting_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, int]:
     """How many active metrics have a value at each meeting. One statement.
 
-    A value is counted as the board counts it: a row whose number is set, for
+    A value is counted as the board counts it: a row that holds one, for
     a metric placed on the meeting's team's board and active there.
     """
     rows = session.execute(
@@ -303,7 +303,7 @@ def _recorded(session: Session, meeting_ids: Sequence[uuid.UUID]) -> dict[uuid.U
         .join(Metric, Metric.id == MetricValue.metric_id)
         .where(
             MetricValue.meeting_id.in_(meeting_ids),
-            MetricValue.value.is_not(None),
+            has_value(),
             active_placement(),
         )
         .group_by(MetricValue.meeting_id)

@@ -9,6 +9,8 @@ from tests.integration.metric_types_api import (
     add_type,
     catalogue,
     change_type,
+    linked_type,
+    rag_status_type,
 )
 from tests.integration.metrics_api import freeze_today, metrics_of, record, trend_of
 from tests.integration.teams_api import register
@@ -34,7 +36,7 @@ def test_a_change_of_unit_shows_on_every_linked_metric(
     for team, metric in boards:
         [listed] = metrics_of(client, team["id"])
         assert (listed["id"], listed["unit"], listed["decimals"]) == (metric["id"], "pct", 1)
-        assert listed["metric_type"] == {"id": metric_type["id"], "name": "Availability"}
+        assert listed["metric_type"] == linked_type(metric_type["id"], "Availability")
         points = trend_of(client, team["id"], metric["id"])["points"]
         assert [p["value"] for p in points] == ["99.5"]
 
@@ -50,7 +52,7 @@ def test_a_rename_leaves_linked_metrics_names_alone(client: TestClient) -> None:
     assert renamed["name"] == "Service availability"
     [listed] = metrics_of(client, team["id"])
     assert (listed["id"], listed["name"]) == (metric["id"], "Availability")
-    assert listed["metric_type"] == {"id": metric_type["id"], "name": "Service availability"}
+    assert listed["metric_type"] == linked_type(metric_type["id"], "Service availability")
 
 
 def test_changing_the_direction_of_a_metric_type_is_refused(client: TestClient) -> None:
@@ -69,4 +71,4 @@ def test_changing_the_direction_of_a_metric_type_is_refused(client: TestClient) 
     assert error_of(response) == ("direction", "metric_direction.immutable")
     # Repeating the direction it has is no change.
     assert repeated.status_code == 200
-    assert catalogue(client) == [metric_type]
+    assert catalogue(client) == [metric_type, rag_status_type(client)]

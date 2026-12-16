@@ -42,7 +42,8 @@ class Version:
 class Board:
     """What the scenario has set up and what it has judged."""
 
-    direction: Direction = Direction.HIGHER_IS_BETTER
+    #: None for RAG metrics, which have no direction.
+    direction: Direction | None = Direction.HIGHER_IS_BETTER
     versions: list[Version] = field(default_factory=list)
     value: Decimal | None = None
     manual: Colour | None = None
@@ -53,13 +54,15 @@ class Board:
         recorded_at = _FIRST_RECORDING + datetime.timedelta(hours=len(self.versions))
         self.versions.append(Version(effective_from, recorded_at, **bounds))
 
-    def judge(self, value: Decimal | None, manual: Colour | None = None) -> Status:
+    def judge(
+        self, value: Decimal | None, manual: Colour | None = None, rag: Colour | None = None
+    ) -> Status:
         threshold = threshold_in_force(self.versions, self.meeting_date)
-        bounds = bounds_of(self.direction, threshold) if threshold else None
-        return status_of(self.direction, value, manual, bounds)
+        bounds = bounds_of(self.direction, threshold) if threshold and self.direction else None
+        return status_of(self.direction, value, manual, bounds, rag)
 
 
-def _one_sided(direction: Direction, green: str, amber: str) -> dict[str, Decimal]:
+def _one_sided(direction: Direction | None, green: str, amber: str) -> dict[str, Decimal]:
     if direction is Direction.LOWER_IS_BETTER:
         return {"green_hi": Decimal(green), "amber_hi": Decimal(amber)}
     return {"green_lo": Decimal(green), "amber_lo": Decimal(amber)}
@@ -183,6 +186,18 @@ def one_dated_version(name: str, effective: str) -> Board:
     board = Board()
     board.add(_date(effective), green_lo=Decimal(1), amber_lo=Decimal(0), name=name)
     return board
+
+
+@given("RAG metrics", target_fixture="board")
+def rag_metrics() -> Board:
+    return Board(direction=None)
+
+
+@when(parsers.re(r"the RAG values (?P<values>.+) are judged"))
+def judge_rag_values(board: Board, values: str) -> None:
+    board.judged = [
+        board.judge(None, rag=None if word == "none" else Colour(word)) for word in _words(values)
+    ]
 
 
 @when(parsers.re(r"the values (?P<values>.+) are judged"))

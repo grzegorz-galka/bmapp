@@ -16,6 +16,7 @@ import type { Language } from '../../i18n/languages';
 import type { Derivation, Metric, MetricGroup, MetricLayout, Threshold } from '../../api/metrics';
 import type { MetricType } from '../../api/metricTypes';
 import type { Team, TeamDetail } from '../../api/teams';
+import { ragDefinition } from '../board/boardFixture';
 import controls from '../../styles/controls.module.css';
 
 const TEAM_ID = 'team-1';
@@ -80,6 +81,7 @@ function metric(overrides: Partial<Metric> = {}): Metric {
     name: 'Revenue',
     unit: 'mln zł',
     decimals: 1,
+    value_domain: 'number',
     direction: 'higher_is_better',
     group: FINANCE,
     position: 0,
@@ -102,6 +104,9 @@ function errorResponse(status: number, field: string | null, code: string) {
   return jsonResponse({ errors: [{ field, code, message: 'developer text' }] }, status);
 }
 
+/** A type that says nothing of its colours, as every number type does. */
+const NO_MEANINGS = { green_meaning: null, amber_meaning: null, red_meaning: null };
+
 /** The catalogue of metric types: Availability and Uptime active, Security findings retired. */
 function metricType(overrides: Partial<MetricType> = {}): MetricType {
   return {
@@ -109,6 +114,7 @@ function metricType(overrides: Partial<MetricType> = {}): MetricType {
     name: 'Availability',
     unit: '%',
     decimals: 2,
+    value_domain: 'number',
     direction: 'higher_is_better',
     retired: false,
     threshold: {
@@ -123,6 +129,7 @@ function metricType(overrides: Partial<MetricType> = {}): MetricType {
       reason: 'Company SLA',
     },
     linked_metrics: 1,
+    ...NO_MEANINGS,
     ...overrides,
   };
 }
@@ -732,7 +739,7 @@ const LINKED = metric({
   name: 'Availability',
   unit: '%',
   decimals: 2,
-  metric_type: { id: 'type-availability', name: 'Availability' },
+  metric_type: { id: 'type-availability', name: 'Availability', ...NO_MEANINGS },
   group: OPERATIONS,
   position: 0,
   threshold: metricType().threshold,
@@ -2094,6 +2101,78 @@ describe("a metric's controls are in a fixed order", () => {
     for (const name of ['Revenue', 'Open bugs', 'Availability']) {
       expect(controlsOf(name)).toEqual([en.metrics.history]);
     }
+  });
+});
+
+describe('a RAG metric on the settings page', () => {
+  beforeEach(() => {
+    metrics = [
+      metric({ group: null, position: 0 }),
+      { ...ragDefinition({ group: null, position: 1 }), team_id: TEAM_ID, threshold: null },
+    ];
+  });
+
+  function ragRow() {
+    return screen.getAllByRole('listitem')[1]!;
+  }
+
+  function controlsOf(row: HTMLElement) {
+    return [...row.querySelectorAll('button, select')].map((control) =>
+      control.tagName === 'SELECT'
+        ? 'move to'
+        : control.textContent || control.getAttribute('title'),
+    );
+  }
+
+  it('The settings page names a RAG metric', async () => {
+    await renderSettings();
+
+    const row = ragRow();
+    expect(row).toHaveTextContent('Health');
+    expect(within(row).getByText(en.rag.kind)).toBeInTheDocument();
+    expect(row).not.toHaveTextContent(/unit|decimals|direction|threshold|better/i);
+  });
+
+  it('A RAG metric offers neither threshold controls nor detaching', async () => {
+    await renderSettings();
+
+    expect(controlsOf(ragRow())).toEqual([
+      en.metrics.edit,
+      en.metrics.retire,
+      en.metrics.delete,
+      en.metrics.moveUp,
+      'move to',
+    ]);
+  });
+
+  it('A RAG metric offers no detaching', async () => {
+    await renderSettings();
+
+    expect(ragRow()).toHaveTextContent('Metric type: RAG Status');
+    expect(
+      within(ragRow()).queryByRole('button', { name: 'Detach from type: Health' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('offers a viewer who may not configure the board nothing for a RAG metric', async () => {
+    await renderSettings('en', { email: MEMBER });
+
+    expect(controlsOf(ragRow())).toEqual([]);
+    expect(within(ragRow()).queryByRole('switch')).not.toBeInTheDocument();
+  });
+
+  it('edits a RAG metric’s name and owner only, with no derivation offered', async () => {
+    const user = userEvent.setup();
+    await renderSettings();
+
+    await user.click(within(ragRow()).getByRole('button', { name: 'Edit: Health' }));
+    expect(within(ragRow()).queryByLabelText(en.metrics.unitLabel)).not.toBeInTheDocument();
+    expect(
+      within(ragRow()).queryByLabelText(en.metrics.derivationKindLabel),
+    ).not.toBeInTheDocument();
+    await user.click(within(ragRow()).getByRole('button', { name: en.metrics.save }));
+
+    expect(lastBody()).toEqual({ name: 'Health', owner_employee_id: null });
   });
 });
 

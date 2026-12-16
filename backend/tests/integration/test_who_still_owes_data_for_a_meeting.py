@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from tests.integration.dashboard_api import freeze_today, team_with
 from tests.integration.meetings_api import open_meeting
+from tests.integration.metric_types_api import add_rag_metric
 from tests.integration.metrics_api import add_metric, board_of, record
 from tests.integration.pulse_api import answer, remove, results_of
 from tests.integration.teams_api import LEADER_EMAIL, member_id
@@ -115,3 +116,19 @@ def test_a_former_member_is_not_chased_for_the_pulse_check(
     remove(client, team["id"], ANNA)
 
     assert owing(client, team["id"], meeting["id"]) == (1, [ANNA])
+
+
+def test_a_rag_metric_is_owed_until_it_has_a_status(
+    client: TestClient, client_as: ClientAs
+) -> None:
+    """Scenario: A RAG metric is owed until it has a status."""
+    team = team_with(client, "Platform", ANNA)
+    meeting = open_meeting(client, team["id"], "2026-10-14")
+    health = add_rag_metric(client, team["id"], owner_employee_id=member_id(team, ANNA))
+    for email in (LEADER_EMAIL, ANNA):
+        answer(client_as(email), team["id"], meeting["id"])
+    assert owing(client, team["id"], meeting["id"]) == (1, [ANNA])
+
+    record(client, team["id"], meeting["id"], health["id"], rag="green")
+
+    assert owing(client, team["id"], meeting["id"]) == (0, [])

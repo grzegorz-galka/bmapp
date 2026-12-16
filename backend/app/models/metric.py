@@ -27,7 +27,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
-from app.core.metric_enums import Colour, DerivationKind, Direction
+from app.core.metric_enums import Colour, DerivationKind, Direction, ValueDomain
 from app.models.employee import EMAIL_MAX_LENGTH, Employee, person_display_name
 from app.models.project import Product, Project
 from app.models.team import Team
@@ -36,6 +36,8 @@ METRIC_NAME_MAX_LENGTH = 200
 METRIC_UNIT_MAX_LENGTH = 20
 METRIC_GROUP_MAX_LENGTH = 200
 METRIC_DECIMALS_MAX = 6
+#: How long a RAG type's text on what one colour means may be.
+COLOUR_MEANING_MAX_LENGTH = 200
 
 #: Exact decimals, 15 integer digits and 6 places: enough for 174122665 and
 #: for 0.71, and never a binary float near a boundary.
@@ -63,7 +65,17 @@ def _number() -> Numeric[Decimal]:
     return Numeric(NUMBER_PRECISION, NUMBER_SCALE)
 
 
-def _enum(enum: type[Direction] | type[Colour] | type[DerivationKind], name: str) -> Enum:
+#: What each value domain asks of a definition: a number has a direction, and
+#: a RAG status has none, nor a unit or decimals.
+DOMAIN_SHAPE = (
+    "(value_domain = 'number' AND direction IS NOT NULL)"
+    " OR (value_domain = 'rag' AND direction IS NULL AND unit = '' AND decimals = 0)"
+)
+
+
+def _enum(
+    enum: type[Direction] | type[Colour] | type[DerivationKind] | type[ValueDomain], name: str
+) -> Enum:
     """A VARCHAR with a check constraint, storing the enum's lower-case value.
 
     Not a native PostgreSQL enum: adding a value to one is a migration that
@@ -94,6 +106,14 @@ class MetricType(Base):
         # The target of the composite foreign key that keeps a linked
         # metric's definition equal to its type's.
         UniqueConstraint("id", "unit", "decimals", "direction", name="uq_metric_types_definition"),
+        # And of the one that keeps its value domain equal.
+        UniqueConstraint("id", "value_domain", name="uq_metric_types_domain"),
+        CheckConstraint(DOMAIN_SHAPE, name="ck_metric_types_domain_shape"),
+        # A number's colours are explained by its threshold instead.
+        CheckConstraint(
+            "value_domain = 'rag' OR num_nonnulls(green_meaning, amber_meaning, red_meaning) = 0",
+            name="ck_metric_types_meanings_rag",
+        ),
         CheckConstraint("btrim(name) <> ''", name="ck_metric_types_name_not_blank"),
         CheckConstraint(
             f"decimals BETWEEN 0 AND {METRIC_DECIMALS_MAX}", name="ck_metric_types_decimals"
@@ -104,8 +124,25 @@ class MetricType(Base):
     name: Mapped[str] = mapped_column(String(METRIC_NAME_MAX_LENGTH), nullable=False)
     unit: Mapped[str] = mapped_column(String(METRIC_UNIT_MAX_LENGTH), nullable=False, default="")
     decimals: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
-    direction: Mapped[Direction] = mapped_column(
-        _enum(Direction, "metric_type_direction"), nullable=False
+    value_domain: Mapped[ValueDomain] = mapped_column(
+        _enum(ValueDomain, "metric_type_value_domain"),
+        nullable=False,
+        default=ValueDomain.NUMBER,
+        server_default=ValueDomain.NUMBER.value,
+    )
+    #: None exactly for a RAG type.
+    direction: Mapped[Direction | None] = mapped_column(
+        _enum(Direction, "metric_type_direction"), nullable=True
+    )
+    #: What each colour of a RAG type means, as an administrator wrote it, or none.
+    green_meaning: Mapped[str | None] = mapped_column(
+        String(COLOUR_MEANING_MAX_LENGTH), nullable=True
+    )
+    amber_meaning: Mapped[str | None] = mapped_column(
+        String(COLOUR_MEANING_MAX_LENGTH), nullable=True
+    )
+    red_meaning: Mapped[str | None] = mapped_column(
+        String(COLOUR_MEANING_MAX_LENGTH), nullable=True
     )
     #: A retired type is offered for no new metric; its linked metrics carry on.
     retired: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -184,6 +221,20 @@ class Metric(Base):
             ondelete="RESTRICT",
             name="fk_metrics_type_definition",
         ),
+        # The key above checks nothing for a RAG metric, whose direction is
+        # null. This one has no null column once there is a link, so it keeps
+        # every linked metric's type from being deleted, and the domains equal.
+        ForeignKeyConstraint(
+            ["metric_type_id", "value_domain"],
+            ["metric_types.id", "metric_types.value_domain"],
+            ondelete="RESTRICT",
+            name="fk_metrics_type_domain",
+        ),
+        CheckConstraint(DOMAIN_SHAPE, name="ck_metrics_domain_shape"),
+        # Aggregates find RAG metrics by their type, so one is never without.
+        CheckConstraint(
+            "value_domain = 'number' OR metric_type_id IS NOT NULL", name="ck_metrics_rag_has_type"
+        ),
         Index("ix_metrics_metric_type_id", "metric_type_id"),
         CheckConstraint("btrim(name) <> ''", name="ck_metrics_name_not_blank"),
         CheckConstraint(
@@ -208,8 +259,16 @@ class Metric(Base):
     name: Mapped[str] = mapped_column(String(METRIC_NAME_MAX_LENGTH), nullable=False)
     unit: Mapped[str] = mapped_column(String(METRIC_UNIT_MAX_LENGTH), nullable=False, default="")
     decimals: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
-    direction: Mapped[Direction] = mapped_column(
-        _enum(Direction, "metric_direction"), nullable=False
+    #: Its type's when it is linked to one; a RAG metric always is.
+    value_domain: Mapped[ValueDomain] = mapped_column(
+        _enum(ValueDomain, "metric_value_domain"),
+        nullable=False,
+        default=ValueDomain.NUMBER,
+        server_default=ValueDomain.NUMBER.value,
+    )
+    #: None exactly for a RAG metric.
+    direction: Mapped[Direction | None] = mapped_column(
+        _enum(Direction, "metric_direction"), nullable=True
     )
     #: The metric type this metric follows, or none. Set only when the metric
     #: is created, and cleared for good when it is detached.
@@ -418,7 +477,11 @@ class BoardMetric(Base):
         return self.metric.decimals
 
     @property
-    def direction(self) -> Direction:
+    def value_domain(self) -> ValueDomain:
+        return self.metric.value_domain
+
+    @property
+    def direction(self) -> Direction | None:
         return self.metric.direction
 
     @property
@@ -555,13 +618,26 @@ class MetricThreshold(Base):
 
 
 class MetricValue(Base):
-    """The number, comment and colour recorded for one metric at one meeting."""
+    """What is recorded for one metric at one meeting, with its comment.
+
+    A number and a colour set by hand, or for a RAG metric the RAG value
+    instead. Which of them a metric takes is checked by the service: its
+    domain is on another table.
+    """
 
     __tablename__ = "metric_values"
     __table_args__ = (
         CheckConstraint(
             "manual_status IS NULL OR btrim(coalesce(comment, '')) <> ''",
             name="ck_metric_values_manual_status_has_comment",
+        ),
+        CheckConstraint("num_nonnulls(value, rag) <= 1", name="ck_metric_values_one_value"),
+        CheckConstraint(
+            "rag IS NULL OR manual_status IS NULL", name="ck_metric_values_rag_not_by_hand"
+        ),
+        CheckConstraint(
+            "rag IS NULL OR rag = 'green' OR btrim(coalesce(comment, '')) <> ''",
+            name="ck_metric_values_rag_has_comment",
         ),
         Index("ix_metric_values_meeting_id", "meeting_id"),
     )
@@ -577,6 +653,8 @@ class MetricValue(Base):
     manual_status: Mapped[Colour | None] = mapped_column(
         _enum(Colour, "metric_value_manual_status"), nullable=True
     )
+    #: A RAG metric's value, which is its status too.
+    rag: Mapped[Colour | None] = mapped_column(_enum(Colour, "metric_value_rag"), nullable=True)
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     recorded_by_email: Mapped[str] = mapped_column(String(EMAIL_MAX_LENGTH), nullable=False)
     recorded_at: Mapped[datetime.datetime] = mapped_column(
@@ -584,6 +662,14 @@ class MetricValue(Base):
     )
 
     recorded_by: Mapped[Employee | None] = _person_by_email("MetricValue.recorded_by_email")
+
+    @property
+    def recorded(self) -> bool:
+        """Whether the metric has a value here, rather than a comment or a colour alone.
+
+        The Python twin of `app.services.metric_values.has_value()`.
+        """
+        return self.value is not None or self.rag is not None
 
     @property
     def recorded_by_display_name(self) -> str:
@@ -611,10 +697,16 @@ class MetricValueCorrection(Base):
     old_manual_status: Mapped[Colour | None] = mapped_column(
         _enum(Colour, "metric_value_correction_old_status"), nullable=True
     )
+    old_rag: Mapped[Colour | None] = mapped_column(
+        _enum(Colour, "metric_value_correction_old_rag"), nullable=True
+    )
     old_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     new_value: Mapped[Decimal | None] = mapped_column(_number(), nullable=True)
     new_manual_status: Mapped[Colour | None] = mapped_column(
         _enum(Colour, "metric_value_correction_new_status"), nullable=True
+    )
+    new_rag: Mapped[Colour | None] = mapped_column(
+        _enum(Colour, "metric_value_correction_new_rag"), nullable=True
     )
     new_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     reason: Mapped[str] = mapped_column(Text, nullable=False)

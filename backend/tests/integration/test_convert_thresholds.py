@@ -13,7 +13,13 @@ from sqlalchemy.orm import Session
 from app.models import MetricThreshold
 from scripts.convert_thresholds import RULE_MAPPING, ConversionError, convert, parse_mapping
 from tests.integration.meetings_api import open_meeting
-from tests.integration.metric_types_api import add_linked_metric, add_type
+from tests.integration.metric_types_api import (
+    RAG_STATUS,
+    add_linked_metric,
+    add_rag_metric,
+    add_type,
+    record_rag,
+)
 from tests.integration.metrics_api import (
     add_metric,
     board_of,
@@ -120,6 +126,26 @@ def _statuses(client: TestClient, board: Any) -> dict[str, str]:
 
 def _mapping(*lines: str) -> Any:
     return parse_mapping(HEADER + "".join(f"{line}\n" for line in lines))
+
+
+def test_a_rag_type_has_nothing_to_convert(
+    client: TestClient, session: Session, board: Any
+) -> None:
+    """It is no metric type a mapping row can name, and its values are passed over."""
+    team_id, meeting_id = board["team"]["id"], board["meeting"]["id"]
+    health = add_rag_metric(client, team_id)
+    record_rag(client, team_id, meeting_id, health["id"], "red")
+
+    result, _ = convert(session, [], actor_email=ACTOR, apply=False)
+
+    assert RAG_STATUS not in {p.metric.name for p in (*result.proposals, *result.needs_mapping)}
+    with pytest.raises(ConversionError, match="no metric named 'RAG Status'"):
+        convert(
+            session,
+            _mapping(f",{RAG_STATUS},,100,5,10,,,,,no"),
+            actor_email=ACTOR,
+            apply=False,
+        )
 
 
 def test_a_dry_run_writes_nothing(client: TestClient, session: Session, board: Any) -> None:

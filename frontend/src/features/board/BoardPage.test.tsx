@@ -15,7 +15,7 @@ import { pl } from '../../i18n/pl';
 import type { Language } from '../../i18n/languages';
 import controls from '../../styles/controls.module.css';
 import styles from './board.module.css';
-import type { BoardMetric } from '../../api/metrics';
+import type { BoardMetric, Colour, SparklinePoint } from '../../api/metrics';
 import {
   board,
   definition,
@@ -29,6 +29,7 @@ import {
   noItems,
   problem,
   pulseResults,
+  ragTile,
   task,
   serveBoard,
   SEVEN_ANSWERS,
@@ -583,6 +584,55 @@ describe('the threshold definition over the badge', () => {
   });
 });
 
+describe("a RAG metric's tile", () => {
+  it('A red tile in Polish', async () => {
+    const tileItem = await onlyTile(ragTile({ rag: 'red', status: 'red' }), 'pl');
+
+    expect(tileItem.querySelector(`.${styles.tileValue}`)).toHaveTextContent(/^Czerwony$/);
+    expect(tileItem).toHaveAttribute('data-status', 'red');
+    expect(
+      within(tileItem).getByRole('img', {
+        name: 'Od poprzedniego spotkania: było: Czerwony, lepiej',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('No status yet', async () => {
+    const tileItem = await onlyTile(ragTile({ rag: null, status: 'no_data', comment: null }));
+
+    expect(tileItem.querySelector(`.${styles.tileValue}`)).toHaveTextContent(/^—$/);
+  });
+
+  it('draws its sparkline on three levels, red lowest, with a gap for no status', async () => {
+    const point = (day: number, rag: Colour | null): SparklinePoint => ({
+      meeting_id: `m-${day}`,
+      date: `2026-09-0${day}`,
+      value: null,
+      rag,
+      status: rag ?? 'no_data',
+    });
+    const tileItem = await onlyTile(
+      ragTile({
+        sparkline: [point(1, 'green'), point(2, 'amber'), point(3, null), point(4, 'red')],
+      }),
+    );
+
+    const dots = [
+      ...within(tileItem)
+        .getByRole('img', { name: 'Health over the last meetings: 4' })
+        .querySelectorAll('circle'),
+    ];
+    expect(dots.map((dot) => dot.getAttribute('fill'))).toEqual([
+      'var(--status-green)',
+      'var(--status-amber)',
+      'var(--status-red)',
+    ]);
+    const [green, amber, red] = dots.map((dot) => Number(dot.getAttribute('cy')));
+    expect(green!).toBeLessThan(amber!);
+    expect(red! - amber!).toBeCloseTo(amber! - green!);
+  });
+});
+
 describe("a tile's two change indicators", () => {
   const previous = (item: HTMLElement) =>
     within(item).getByRole('img', { name: /^Since the previous meeting/ });
@@ -893,6 +943,30 @@ describe('the view switch counts the recorded metrics', () => {
 
     expect(await screen.findByRole('button', { name: 'Metrics 13/14' })).toBeInTheDocument();
   });
+
+  it('The count follows a RAG value', async () => {
+    const counted = (recorded: number, entry: BoardMetric) =>
+      board('2026-10-14', {
+        metrics: [entry],
+        completeness: { recorded, total: 14, missing: [], owing: 0 },
+      });
+    fixtures.boards['m-2026-10-14'] = counted(12, ragTile({ rag: null, comment: null }));
+    fixtures.write = () => {
+      fixtures.boards['m-2026-10-14'] = counted(13, ragTile({ rag: 'green', comment: null }));
+      return jsonResponse({});
+    };
+    const user = userEvent.setup();
+    await renderBoard('en', { email: MEMBER }, `/teams/${TEAM_ID}?mode=record`);
+    await screen.findByRole('button', { name: 'Metrics 12/14' });
+
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: 'RAG status: Health' }),
+      'Green',
+    );
+    await user.tab();
+
+    expect(await screen.findByRole('button', { name: 'Metrics 13/14' })).toBeInTheDocument();
+  });
 });
 
 describe("the board's back link", () => {
@@ -1127,9 +1201,11 @@ describe('names can be hidden across the board', () => {
           meeting_id: 'm-2026-08-26',
           old_value: '90',
           old_manual_status: null,
+          old_rag: null,
           old_comment: null,
           new_value: '91',
           new_manual_status: null,
+          new_rag: null,
           new_comment: null,
           reason: 'Late invoice booked',
           corrected_by_email: MEMBER,

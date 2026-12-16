@@ -2,21 +2,31 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts';
 import { metricLabel } from '../../api/metricLabel';
-import type { DerivedValue, MetricDefinition, Status, TrendPoint } from '../../api/metrics';
+import {
+  COLOURS,
+  type DerivedValue,
+  type MetricDefinition,
+  type Status,
+  type TrendPoint,
+} from '../../api/metrics';
 import { describeFailure } from '../../i18n/apiErrors';
 import { useFormat } from '../../i18n/format';
-import { describeThreshold, StatusBadge, ThresholdList } from '../metrics/display';
+import { describeThreshold, describeValue, StatusBadge, ThresholdList } from '../metrics/display';
 import { useThresholds, useTrend } from '../metrics/useMetrics';
 import { Modal } from '../../components/Modal';
 import { notDerivedMessage, sameDecimal } from './derivationMessages';
-import { StatusDot } from './Sparkline';
+import { plotted, RAG_LEVEL, StatusDot } from './Sparkline';
 import { useDerivation } from './useBoard';
 import controls from '../../styles/controls.module.css';
 import styles from './board.module.css';
 
+/** What was recorded: a number, or a RAG status. */
+type Recorded = Pick<TrendPoint, 'value' | 'rag'>;
+
 /**
- * One meeting as the chart plots it: the number, each boundary in force then,
- * and the target value in force then, where that version has one.
+ * One meeting as the chart plots it: the number, or the level of a RAG status,
+ * each boundary in force then, and the target value in force then, where that
+ * version has one.
  */
 export interface TrendRow {
   date: string;
@@ -39,7 +49,7 @@ const plot = (value: string | null | undefined) =>
 export function trendRows(points: TrendPoint[]): TrendRow[] {
   return points.map((point) => ({
     date: point.date,
-    value: plot(point.value),
+    value: plotted(point),
     status: point.status,
     target: plot(point.threshold?.target_value),
     greenLo: plot(point.threshold?.green_lo),
@@ -62,7 +72,8 @@ const BOUND_LINES = [
  * recent values, the threshold history and the corrections. Shown over the
  * board, so the board's Hide names holds here too: who recorded a threshold or
  * corrected a value is left out. A derived metric also has its sources for
- * the meeting the board shows, worked out again when asked for.
+ * the meeting the board shows, worked out again when asked for. A RAG metric
+ * has no threshold, so nothing about one.
  */
 export function MetricDetail({
   teamId,
@@ -84,13 +95,13 @@ export function MetricDetail({
   const { t } = useTranslation();
   const format = useFormat();
   const trend = useTrend(teamId, metric.id);
-  const thresholds = useThresholds(teamId, metric.id);
   const close = useRef<HTMLButtonElement>(null);
   const headingId = `detail-${metric.id}-heading`;
 
   useEffect(() => close.current?.focus(), []);
 
-  const show = (value: string | null) => format.metricValue(value, metric.decimals, metric.unit);
+  const rag = metric.value_domain === 'rag';
+  const show = (entry: Recorded) => describeValue(t, format, metric, entry);
 
   return (
     // A modal in the top layer: above the sticky header, whatever the scroll.
@@ -121,24 +132,25 @@ export function MetricDetail({
               name={metricLabel(metric)}
               rows={trendRows(trend.data.points)}
               dateLabel={format.meetingDate}
+              rag={rag}
             />
             <table className="visually-hidden">
-              <caption>{t('detail.chartData')}</caption>
+              <caption>{t(rag ? 'rag.chartData' : 'detail.chartData')}</caption>
               <thead>
                 <tr>
                   <th scope="col">{t('detail.meeting')}</th>
                   <th scope="col">{t('detail.value')}</th>
                   <th scope="col">{t('detail.status')}</th>
-                  <th scope="col">{t('detail.thresholdColumn')}</th>
+                  {!rag && <th scope="col">{t('detail.thresholdColumn')}</th>}
                 </tr>
               </thead>
               <tbody>
                 {trend.data.points.map((point) => (
                   <tr key={point.meeting_id}>
                     <th scope="row">{format.meetingDate(point.date)}</th>
-                    <td>{show(point.value)}</td>
+                    <td>{show(point)}</td>
                     <td>{t(`status.${point.status}`)}</td>
-                    <td>{describeThreshold(t, format, metric, point.threshold)}</td>
+                    {!rag && <td>{describeThreshold(t, format, metric, point.threshold)}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -162,8 +174,8 @@ export function MetricDetail({
                     <li key={correction.id}>
                       <strong>{meeting ? format.meetingDate(meeting.date) : ''}</strong>{' '}
                       {t('detail.correction', {
-                        old: show(correction.old_value),
-                        new: show(correction.new_value),
+                        old: show({ value: correction.old_value, rag: correction.old_rag }),
+                        new: show({ value: correction.new_value, rag: correction.new_rag }),
                       })}
                       <span className={styles.muted}>
                         {correction.reason} ·{' '}
@@ -182,23 +194,43 @@ export function MetricDetail({
           </>
         )}
 
-        <h3 className={styles.detailSubheading}>{t('detail.thresholdsHeading')}</h3>
-        {thresholds.isPending ? (
-          <p>{t('detail.loading')}</p>
-        ) : thresholds.isError ? (
-          <p role="alert">{t('detail.loadFailed')}</p>
-        ) : thresholds.data.length === 0 ? (
-          <p>{t('detail.noThresholds')}</p>
-        ) : (
-          <ThresholdList
-            metric={metric}
-            versions={thresholds.data}
-            format={format}
-            hideNames={hideNames}
-          />
-        )}
+        {!rag && <ThresholdHistory teamId={teamId} metric={metric} hideNames={hideNames} />}
       </section>
     </Modal>
+  );
+}
+
+/** The versions of the metric's threshold, its type's when it is linked to one. */
+function ThresholdHistory({
+  teamId,
+  metric,
+  hideNames,
+}: {
+  teamId: string;
+  metric: MetricDefinition;
+  hideNames: boolean;
+}) {
+  const { t } = useTranslation();
+  const format = useFormat();
+  const thresholds = useThresholds(teamId, metric.id);
+  return (
+    <>
+      <h3 className={styles.detailSubheading}>{t('detail.thresholdsHeading')}</h3>
+      {thresholds.isPending ? (
+        <p>{t('detail.loading')}</p>
+      ) : thresholds.isError ? (
+        <p role="alert">{t('detail.loadFailed')}</p>
+      ) : thresholds.data.length === 0 ? (
+        <p>{t('detail.noThresholds')}</p>
+      ) : (
+        <ThresholdList
+          metric={metric}
+          versions={thresholds.data}
+          format={format}
+          hideNames={hideNames}
+        />
+      )}
+    </>
   );
 }
 
@@ -320,16 +352,23 @@ function SourcesTable({
   );
 }
 
+/** The trend. A RAG metric's axis has its three levels, named in words. */
 function TrendChart({
   name,
   rows,
   dateLabel,
+  rag,
 }: {
   name: string;
   rows: TrendRow[];
   dateLabel: (date: string) => string;
+  rag: boolean;
 }) {
   const { t } = useTranslation();
+  const levelName = (level: number) => {
+    const colour = COLOURS.find((candidate) => RAG_LEVEL[candidate] === level);
+    return colour ? t(`status.${colour}`) : '';
+  };
   const present = new Set(
     BOUND_LINES.filter(([key]) => rows.some((row) => row[key] !== null)).map(([key]) => key),
   );
@@ -349,12 +388,23 @@ function TrendChart({
           tick={{ fill: 'var(--ink-2)', fontSize: 11 }}
         />
         <YAxis
-          domain={['auto', 'auto']}
+          // Half a level of room at each end, so a point never sits on the edge.
+          {...(rag
+            ? {
+                domain: [0.5, 3.5],
+                ticks: Object.values(RAG_LEVEL),
+                interval: 0,
+                tickFormatter: levelName,
+              }
+            : { domain: ['auto', 'auto'] })}
           stroke="var(--ink-3)"
           tick={{ fill: 'var(--ink-2)', fontSize: 11 }}
-          width={48}
+          width={rag ? 72 : 48}
         />
         <Tooltip
+          {...(rag && {
+            formatter: (level: unknown) => [levelName(Number(level)), t('detail.status')],
+          })}
           labelFormatter={(label) => dateLabel(String(label))}
           contentStyle={{ background: 'var(--panel)', border: '1px solid var(--line-control)' }}
         />
@@ -384,11 +434,12 @@ function TrendChart({
           />
         )}
         <Line
-          type="linear"
+          type={rag ? 'stepAfter' : 'linear'}
           dataKey="value"
           stroke="var(--ink-2)"
           strokeWidth={2}
-          connectNulls
+          // As on the tile: a meeting without a RAG status is a gap.
+          connectNulls={!rag}
           dot={StatusDot}
           isAnimationActive={false}
         />
@@ -409,11 +460,13 @@ function ValuesGrid({
 }: {
   labelledBy: string;
   points: TrendPoint[];
-  show: (value: string | null) => string;
+  show: (entry: Recorded) => string;
 }) {
   const { t } = useTranslation();
   const recorded = points
-    .filter((point) => point.value !== null || point.manual_status !== null || point.comment)
+    .filter(
+      (point) => point.value !== null || point.rag || point.manual_status !== null || point.comment,
+    )
     .reverse();
   if (recorded.length === 0) return <p>{t('detail.noValues')}</p>;
   return (
@@ -433,7 +486,7 @@ function ValuesGrid({
               <th scope="row" className={styles.gridDate}>
                 {point.date}
               </th>
-              <td className={styles.gridNumber}>{show(point.value)}</td>
+              <td className={styles.gridNumber}>{show(point)}</td>
               <td>
                 <StatusBadge status={point.status} setByHand={point.set_by_hand} />
               </td>

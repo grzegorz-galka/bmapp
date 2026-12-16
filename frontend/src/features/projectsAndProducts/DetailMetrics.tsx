@@ -24,9 +24,16 @@ import {
   TrashIcon,
 } from '../../components/icons';
 import { Sparkline } from '../board/Sparkline';
-import { describeThreshold, StatusBadge } from '../metrics/display';
+import {
+  describeDirection,
+  describeThreshold,
+  describeValue,
+  StatusBadge,
+  statusColour,
+} from '../metrics/display';
 import { HiddenSwitch, MetricForm, type MetricDraft } from '../metrics/MetricForm';
 import { BoardThresholdDialog, BoardThresholdHistory } from '../metrics/MetricRow';
+import { takesThreshold } from '../metrics/thresholds';
 import { CreateMetricDialog, type FixedSource } from '../metrics/CreateMetricDialog';
 import { useChangeMetric, useDeleteMetric, useTrend } from '../metrics/useMetrics';
 import controls from '../../styles/controls.module.css';
@@ -35,9 +42,11 @@ import meetingStyles from '../meetings/meetings.module.css';
 import metricStyles from '../metrics/metrics.module.css';
 import styles from './DetailPage.module.css';
 
-/** The latest meeting with a number or a colour set by hand, if any. */
+/** The latest meeting with a number, a RAG status or a colour set by hand, if any. */
 export function latestPoint(points: TrendPoint[]): TrendPoint | undefined {
-  return [...points].reverse().find((point) => point.value !== null || point.set_by_hand);
+  return [...points]
+    .reverse()
+    .find((point) => point.value !== null || point.rag !== null || point.set_by_hand);
 }
 
 export function DetailMetrics({
@@ -132,6 +141,8 @@ function DetailMetricRow({
   const deleteMetric = useDeleteMetric(teamId);
   const [panel, setPanel] = useState<Panel>('none');
   const linkedType = metric.metric_type;
+  // A RAG metric has no threshold to change or read.
+  const judged = takesThreshold(metric);
   const [draft, setDraft] = useState<MetricDraft>(() => toDraft(metric));
   // The project's or product's own page: the name alone, never the label.
   const name = metric.name;
@@ -163,10 +174,10 @@ function DetailMetricRow({
   }
 
   const meta = [
-    t(`direction.${metric.direction}`),
+    describeDirection(t, metric.direction),
     metric.unit,
     metric.owner ? t('metrics.owner', { name: metric.owner.display_name }) : null,
-    describeThreshold(t, format, metric, metric.threshold),
+    judged ? describeThreshold(t, format, metric, metric.threshold) : null,
   ].filter(Boolean);
 
   return (
@@ -187,7 +198,9 @@ function DetailMetricRow({
           <span className={teamStyles.itemMeta}>{meta.join(' · ')}</span>
           {linkedType && (
             <span className={teamStyles.itemMeta}>
-              {t('metrics.linkedTo', { name: linkedType.name })} · {t('metrics.linkedNote')}{' '}
+              {t('metrics.linkedTo', { name: linkedType.name })} ·{' '}
+              {/* The note names a unit, direction and thresholds, which a RAG type has none of. */}
+              {judged && `${t('metrics.linkedNote')} `}
               <Link to="/metric-types">{t('nav.metricTypes')}</Link>
             </span>
           )}
@@ -226,10 +239,16 @@ function DetailMetricRow({
             >
               {latest ? (
                 <>
-                  <span className={styles.latestValue}>
-                    {format.metricValue(latest.value, metric.decimals, metric.unit)}
+                  <span
+                    className={styles.latestValue}
+                    style={latest.rag ? { color: statusColour(latest.rag) } : undefined}
+                  >
+                    {describeValue(t, format, metric, latest)}
                   </span>
-                  <StatusBadge status={latest.status} setByHand={latest.set_by_hand} />
+                  {/* A RAG metric's value is the status, so a badge would repeat it. */}
+                  {!latest.rag && (
+                    <StatusBadge status={latest.status} setByHand={latest.set_by_hand} />
+                  )}
                 </>
               ) : (
                 <span className={styles.muted}>{t('projectsAndProducts.detail.noValue')}</span>
@@ -241,16 +260,18 @@ function DetailMetricRow({
       </div>
       <div className={metricStyles.rowActions}>
         <span className={metricStyles.actionsStart}>
-          <button
-            type="button"
-            className={controls.button}
-            aria-expanded={panel === 'history'}
-            aria-label={t('metrics.historyLabel', { name })}
-            onClick={() => open('history')}
-          >
-            <HistoryIcon />
-            {t('metrics.history')}
-          </button>
+          {judged && (
+            <button
+              type="button"
+              className={controls.button}
+              aria-expanded={panel === 'history'}
+              aria-label={t('metrics.historyLabel', { name })}
+              onClick={() => open('history')}
+            >
+              <HistoryIcon />
+              {t('metrics.history')}
+            </button>
+          )}
           {mayConfigure && (
             <button
               type="button"
@@ -263,7 +284,7 @@ function DetailMetricRow({
             </button>
           )}
           {/* A linked metric's thresholds are its type's, recorded in the catalogue. */}
-          {mayConfigure && !linkedType && (
+          {mayConfigure && !linkedType && judged && (
             <button
               type="button"
               className={controls.button}
@@ -330,10 +351,10 @@ function DetailMetricRow({
           />
         </div>
       )}
-      {panel === 'threshold' && !linkedType && (
+      {panel === 'threshold' && !linkedType && judged && (
         <BoardThresholdDialog teamId={teamId} metric={metric} onClose={() => setPanel('none')} />
       )}
-      {panel === 'history' && <BoardThresholdHistory teamId={teamId} metric={metric} />}
+      {panel === 'history' && judged && <BoardThresholdHistory teamId={teamId} metric={metric} />}
     </li>
   );
 }

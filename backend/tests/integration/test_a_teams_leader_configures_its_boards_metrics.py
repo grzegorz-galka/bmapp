@@ -5,7 +5,12 @@ from collections.abc import Callable
 from fastapi.testclient import TestClient
 
 from tests.integration.meetings_api import error_of
-from tests.integration.metric_types_api import add_linked_metric, add_type, detach
+from tests.integration.metric_types_api import (
+    add_linked_metric,
+    add_type,
+    detach,
+    linked_type,
+)
 from tests.integration.metrics_api import add_metric, metrics_of, thresholds_of
 from tests.integration.teams_api import add, register
 
@@ -91,7 +96,7 @@ def test_a_leader_creates_and_detaches_a_linked_metric(
     linked = add_linked_metric(leader, team["id"], availability["id"])
     detached = detach(leader, team["id"], linked["id"])
 
-    assert linked["metric_type"] == {"id": availability["id"], "name": "Availability"}
+    assert linked["metric_type"] == linked_type(availability["id"], "Availability")
     assert detached.status_code == 200, detached.json()
     assert detached.json()["metric_type"] is None
     assert metrics_of(client, team["id"]) == [detached.json()]

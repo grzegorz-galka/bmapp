@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from tests.integration.meetings_api import error_of
 from tests.integration.metric_types_api import (
+    RAG_STATUS,
     add_linked_metric,
     add_type,
     add_type_threshold,
@@ -32,6 +33,7 @@ def test_the_catalogue_is_listed(client: TestClient, monkeypatch: pytest.MonkeyP
 
     assert [(t["name"], t["linked_metrics"]) for t in listing] == [
         ("Availability", 2),
+        (RAG_STATUS, 0),
         ("Security findings", 0),
     ]
     threshold = listing[0]["threshold"]
@@ -40,8 +42,8 @@ def test_the_catalogue_is_listed(client: TestClient, monkeypatch: pytest.MonkeyP
         "99",
         "98",
     )
-    assert listing[1]["threshold"] is None
-    assert listing[1]["id"] == security["id"]
+    assert listing[2]["threshold"] is None
+    assert listing[2]["id"] == security["id"]
     # One type reads the same as it is listed.
     one = client.get(f"/metric-types/{availability['id']}")
     assert (one.status_code, one.json()) == (200, listing[0])

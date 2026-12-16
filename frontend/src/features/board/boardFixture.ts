@@ -5,6 +5,7 @@ import type {
   BoardMetric,
   MeetingBoard,
   Metric,
+  LinkedMetricType,
   MetricDefinition,
   MetricGroup,
   MetricTrend,
@@ -82,6 +83,7 @@ export function definition(overrides: Partial<MetricDefinition> = {}): MetricDef
     name: 'Revenue',
     unit: '%',
     decimals: 1,
+    value_domain: 'number',
     direction: 'higher_is_better',
     group: FINANCE,
     position: 0,
@@ -93,6 +95,29 @@ export function definition(overrides: Partial<MetricDefinition> = {}): MetricDef
     product: null,
     ...overrides,
   };
+}
+
+/** The standard RAG type, saying only what red means. */
+export const RAG_TYPE: LinkedMetricType = {
+  id: 'type-rag',
+  name: 'RAG Status',
+  green_meaning: null,
+  amber_meaning: null,
+  red_meaning: 'The deadline or budget will be missed',
+};
+
+/** A metric whose value is red, amber or green itself. */
+export function ragDefinition(overrides: Partial<MetricDefinition> = {}): MetricDefinition {
+  return definition({
+    id: 'metric-health',
+    name: 'Health',
+    unit: '',
+    decimals: 0,
+    value_domain: 'rag',
+    direction: null,
+    metric_type: RAG_TYPE,
+    ...overrides,
+  });
 }
 
 export function threshold(overrides: Partial<Threshold> = {}): Threshold {
@@ -121,19 +146,22 @@ export function tile(overrides: Partial<BoardMetric> = {}): BoardMetric {
     metric: definition(),
     threshold: threshold(),
     value: '90',
+    rag: null,
     status: 'amber',
     set_by_hand: false,
     comment: null,
     manual_status: null,
     previous: '85',
+    previous_rag: null,
     change: '5',
     improvement: true,
     previous_4: '80',
+    previous_4_rag: null,
     change_4: '10',
     improvement_4: true,
     sparkline: [
-      { meeting_id: 'm-2026-10-07', date: '2026-10-07', value: '85', status: 'amber' },
-      { meeting_id: 'm-2026-10-14', date: '2026-10-14', value: '90', status: 'amber' },
+      { meeting_id: 'm-2026-10-07', date: '2026-10-07', value: '85', rag: null, status: 'amber' },
+      { meeting_id: 'm-2026-10-14', date: '2026-10-14', value: '90', rag: null, status: 'amber' },
     ],
     ...overrides,
   };
@@ -150,6 +178,37 @@ export function board(date: string, overrides: Partial<MeetingBoard> = {}): Meet
   };
 }
 
+/** A RAG metric's tile: amber, after red a week and green four meetings ago. */
+export function ragTile(overrides: Partial<BoardMetric> = {}): BoardMetric {
+  return tile({
+    metric: ragDefinition(),
+    threshold: null,
+    value: null,
+    rag: 'amber',
+    status: 'amber',
+    comment: 'Waiting for a decision',
+    previous: null,
+    previous_rag: 'red',
+    change: null,
+    improvement: true,
+    previous_4: null,
+    previous_4_rag: 'green',
+    change_4: null,
+    improvement_4: false,
+    sparkline: [
+      { meeting_id: 'm-2026-10-07', date: '2026-10-07', value: null, rag: 'red', status: 'red' },
+      {
+        meeting_id: 'm-2026-10-14',
+        date: '2026-10-14',
+        value: null,
+        rag: 'amber',
+        status: 'amber',
+      },
+    ],
+    ...overrides,
+  });
+}
+
 export const TREND: MetricTrend = {
   metric: definition(),
   points: [
@@ -157,6 +216,7 @@ export const TREND: MetricTrend = {
       meeting_id: 'm-2026-08-26',
       date: '2026-08-26',
       value: '91',
+      rag: null,
       status: 'green',
       set_by_hand: false,
       manual_status: null,
@@ -167,6 +227,7 @@ export const TREND: MetricTrend = {
       meeting_id: 'm-2026-09-02',
       date: '2026-09-02',
       value: '91',
+      rag: null,
       status: 'amber',
       set_by_hand: false,
       manual_status: null,
