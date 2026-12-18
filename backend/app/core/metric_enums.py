@@ -53,3 +53,18 @@ class DerivationKind(StrEnum):
     WEIGHTED_MEAN = auto()
     #: Exactly one source: its number minus its number at the team's previous meeting.
     DELTA = auto()
+    #: How many of an aggregate's RAG statuses have its colour.
+    COLOUR_COUNT = auto()
+    #: 100 times that, divided by how many statuses there are.
+    COLOUR_PERCENTAGE = auto()
+
+
+#: The kinds that read RAG statuses rather than numbers. Only an aggregate has one.
+COLOUR_KINDS = frozenset({DerivationKind.COLOUR_COUNT, DerivationKind.COLOUR_PERCENTAGE})
+
+
+class AggregateScope(StrEnum):
+    """What of its team's an aggregate covers: every active project, or every active product."""
+
+    PROJECTS = auto()
+    PRODUCTS = auto()

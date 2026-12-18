@@ -37,7 +37,7 @@ import {
 import { Choice } from './Choice';
 import { GroupSelect, HiddenSwitch, InheritedDefinition, OwnerSelect } from './MetricForm';
 import { describeDirection } from './display';
-import { prefillFromSources, type Prefill } from './prefill';
+import { prefillFromAggregate, prefillFromSources, type Prefill } from './prefill';
 import { metricsQueryKey, useAddMetric } from './useMetrics';
 import controls from '../../styles/controls.module.css';
 import teamStyles from '../teams/teams.module.css';
@@ -198,18 +198,23 @@ export function CreateMetricDialog({
   const projects = useProjects(teamId, !fixedSource && source === 'project');
   const products = useProducts(teamId, !fixedSource && source === 'product');
   const derived = source === 'derivation' && derivation.kind !== null;
-  const sourceMetrics = useSourceMetrics(derivation, derived);
-  const prefill: Prefill =
-    derived && derivation.kind && sourceMetrics
-      ? prefillFromSources(derivation.kind, sourceMetrics)
-      : {};
+  const aggregate = derived ? derivation.aggregate : null;
+  const sourceMetrics = useSourceMetrics(derivation, derived && !aggregate);
+
+  const typeOf = (id: string | null | undefined) =>
+    catalogue.data?.find((candidate) => candidate.id === id);
+  const aggregateType = typeOf(aggregate?.metric_type_id);
+  let prefill: Prefill = {};
+  if (derived && derivation.kind) {
+    if (aggregate) {
+      prefill = prefillFromAggregate(derivation.kind, aggregate.colour, aggregateType);
+    } else if (sourceMetrics) prefill = prefillFromSources(derivation.kind, sourceMetrics);
+  }
 
   // What the user set wins; otherwise a shared type is pre-selected, if it is still offered.
   // A RAG type chosen before the source became a derivation is dropped. Any other choice is
   // kept even once retired or deleted, for the server to refuse: without its type the metric
   // would be created as a number of its own, for good.
-  const typeOf = (id: string | null | undefined) =>
-    catalogue.data?.find((candidate) => candidate.id === id);
   const dropped = source === 'derivation' && typeOf(edited.typeId)?.value_domain === 'rag';
   const typeId =
     edited.typeId === undefined || dropped
@@ -246,7 +251,7 @@ export function CreateMetricDialog({
     if (source === 'derivation') {
       return (
         derivation.kind !== null &&
-        derivation.sources.length > 0 &&
+        (derivation.aggregate !== null || derivation.sources.length > 0) &&
         !isIncomplete(derivation) &&
         !hasUnreadableWeight(derivation, format)
       );
@@ -283,7 +288,11 @@ export function CreateMetricDialog({
       dispatch({ type: 'goto', step: 'details' });
       return;
     }
-    if (!type && direction === null) {
+    // Asked for only where it would be sent and kept. With a type chosen it is not sent,
+    // and an aggregate over a type deleted meanwhile lost its defaults with the type: that
+    // is for the server to refuse, not for the user to fill in.
+    const aggregateTypeGone = aggregate !== null && catalogue.data !== undefined && !aggregateType;
+    if (typeId === null && direction === null && !aggregateTypeGone) {
       dispatch({ type: 'hold' });
       return;
     }
@@ -457,11 +466,14 @@ export function CreateMetricDialog({
                 {t('createMetric.kindRequired')}
               </p>
             )}
-            {state.held && derivation.kind !== null && derivation.sources.length === 0 && (
-              <p role="alert" className={`${teamStyles.error} ${own.line}`}>
-                {t('createMetric.sourcesRequired')}
-              </p>
-            )}
+            {state.held &&
+              derivation.kind !== null &&
+              derivation.aggregate === null &&
+              derivation.sources.length === 0 && (
+                <p role="alert" className={`${teamStyles.error} ${own.line}`}>
+                  {t('createMetric.sourcesRequired')}
+                </p>
+              )}
           </>
         )}
       </>
@@ -554,7 +566,9 @@ export function CreateMetricDialog({
         ) : (
           <>
             {prefilled && (
-              <p className={`${styles.hint} ${own.line}`}>{t('createMetric.prefilled')}</p>
+              <p className={`${styles.hint} ${own.line}`}>
+                {aggregate ? t('aggregate.prefilled') : t('createMetric.prefilled')}
+              </p>
             )}
             <div className={teamStyles.field}>
               <label className={teamStyles.label} htmlFor="new-metric-unit">

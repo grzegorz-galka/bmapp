@@ -6,9 +6,14 @@ import uuid
 import pytest
 
 from app.core.exceptions import (
+    AggregateColourNotAllowedError,
+    AggregateColourRequiredError,
+    AggregateKindError,
+    AggregateWithSourcesError,
     CorrectionReasonBlankError,
     DerivationIncompleteError,
     DerivationNoneError,
+    DerivationNoSourcesError,
     DerivationPreviousMissingError,
     DerivationRagMetricError,
     DerivationSourceCountError,
@@ -145,6 +150,38 @@ SOME_ID = uuid.uuid4()
             "derivation_source.weight_invalid",
         ),
         (DerivationNoneError(SOME_ID), 404, None, "derivation.none"),
+        (
+            AggregateWithSourcesError(),
+            422,
+            "derivation.aggregate",
+            "derivation_aggregate.with_sources",
+        ),
+        (AggregateKindError("delta"), 422, "derivation.kind", "derivation_aggregate.kind"),
+        (
+            AggregateColourRequiredError(),
+            422,
+            "derivation.aggregate.colour",
+            "derivation_aggregate.colour_required",
+        ),
+        (
+            AggregateColourNotAllowedError(),
+            422,
+            "derivation.aggregate.colour",
+            "derivation_aggregate.colour_not_allowed",
+        ),
+        (DerivationNoSourcesError(SOME_ID), 409, None, "derivation.no_sources"),
+        (
+            DerivationSourceMissingError(SOME_ID, "Zarząd", "Health"),
+            409,
+            f"sources[{SOME_ID}]",
+            "derivation.source_missing",
+        ),
+        (
+            MetricTypeRetiredError(SOME_ID, "derivation.aggregate.metric_type_id"),
+            409,
+            "derivation.aggregate.metric_type_id",
+            "metric_type.retired",
+        ),
         (
             DerivationSourceMissingError(3, "CKI-P", "OTIF-Etap"),
             409,

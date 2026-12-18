@@ -67,3 +67,28 @@ def insert(connection: Connection, table: str, **row: object) -> None:
 def revision_of(engine: Engine) -> str:
     with engine.connect() as connection:
         return str(connection.scalar(sa.text("SELECT version_num FROM alembic_version")))
+
+
+def schema_of(engine: Engine) -> tuple[set[tuple[object, ...]], ...]:
+    """Every column, constraint and index of the database, as PostgreSQL describes them.
+
+    Three sets of rows, each row starting with its table's name.
+    """
+    with engine.connect() as connection:
+        columns = connection.execute(
+            sa.text(
+                "SELECT table_name, column_name, data_type, character_maximum_length,"
+                " is_nullable, column_default"
+                " FROM information_schema.columns WHERE table_schema = 'public'"
+            )
+        )
+        constraints = connection.execute(
+            sa.text(
+                "SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid)"
+                " FROM pg_constraint WHERE connamespace = 'public'::regnamespace"
+            )
+        )
+        indexes = connection.execute(
+            sa.text("SELECT tablename, indexdef FROM pg_indexes WHERE schemaname = 'public'")
+        )
+        return tuple({tuple(row) for row in rows} for rows in (columns, constraints, indexes))

@@ -13,7 +13,14 @@ import { AddressProbe } from '../../test/AddressProbe';
 import { en } from '../../i18n/en';
 import { pl } from '../../i18n/pl';
 import type { Language } from '../../i18n/languages';
-import type { Derivation, Metric, MetricGroup, MetricLayout, Threshold } from '../../api/metrics';
+import type {
+  Aggregate,
+  Derivation,
+  Metric,
+  MetricGroup,
+  MetricLayout,
+  Threshold,
+} from '../../api/metrics';
 import type { MetricType } from '../../api/metricTypes';
 import type { Team, TeamDetail } from '../../api/teams';
 import { ragDefinition } from '../board/boardFixture';
@@ -143,6 +150,7 @@ const TYPES: MetricType[] = [
 const fetchMock = vi.fn();
 let metrics: Metric[];
 let groups: MetricGroup[];
+let types: MetricType[];
 
 /** Reads answer from the fixtures; writes answer with `write`, or succeed. */
 function serve(write: (url: string, init: RequestInit) => Response | undefined = () => undefined) {
@@ -153,7 +161,7 @@ function serve(write: (url: string, init: RequestInit) => Response | undefined =
     }
     if (url.endsWith('/thresholds')) return Promise.resolve(jsonResponse([THRESHOLD]));
     if (url.endsWith('/metric-groups')) return Promise.resolve(jsonResponse(groups));
-    if (url.endsWith('/metric-types')) return Promise.resolve(jsonResponse(TYPES));
+    if (url.endsWith('/metric-types')) return Promise.resolve(jsonResponse(types));
     if (url.endsWith('/metrics')) return Promise.resolve(jsonResponse(metrics));
     return Promise.resolve(jsonResponse(TEAM));
   });
@@ -177,6 +185,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   metrics = [metric()];
   groups = [FINANCE, OPERATIONS];
+  types = TYPES;
   serve();
 });
 
@@ -939,6 +948,20 @@ describe('a linked metric on the settings page', () => {
     expect(within(linkedRow()).getByLabelText(en.metrics.decimalsLabel)).toHaveValue(2);
   });
 
+  it('The confirmation mentions aggregates', async () => {
+    const user = userEvent.setup();
+    await renderSettings();
+
+    await user.click(
+      within(linkedRow()).getByRole('button', { name: 'Detach from type: Availability' }),
+    );
+
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      'Metrics worked out over all projects or products will no longer count it.',
+    );
+    expect(writes()).toEqual([]);
+  });
+
   it('detaching can be cancelled', async () => {
     // Scenario: Detaching can be cancelled.
     const user = userEvent.setup();
@@ -1497,6 +1520,7 @@ describe('a metric’s derivation on the settings page', () => {
             ...OTIF,
             derivation: {
               kind: 'mean',
+              aggregate: null,
               sources: [
                 {
                   team: platform,
@@ -1565,6 +1589,7 @@ describe('a metric’s derivation on the settings page', () => {
       ...metric({ id: 'metric-ckip', name: 'OTIF E: CKI-P', unit: '%', group: null }),
       derivation: {
         kind: 'mean',
+        aggregate: null,
         sources: [
           {
             team: ckip,
@@ -1629,6 +1654,7 @@ describe('a metric’s derivation on the settings page', () => {
         ...OTIF,
         derivation: {
           kind: 'mean',
+          aggregate: null,
           sources: [
             {
               team: platform,
@@ -1668,6 +1694,7 @@ describe('a metric’s derivation on the settings page', () => {
         ...OTIF,
         derivation: {
           kind: 'mean',
+          aggregate: null,
           sources: [
             {
               team: platform,
@@ -1686,6 +1713,7 @@ describe('a metric’s derivation on the settings page', () => {
         ...metric({ id: 'metric-delta', name: 'Zatrudnienie delta', group: null }),
         derivation: {
           kind: 'delta',
+          aggregate: null,
           sources: [
             {
               team: ckip,
@@ -1711,6 +1739,7 @@ describe('a metric’s derivation on the settings page', () => {
         ...OTIF,
         derivation: {
           kind: 'sum',
+          aggregate: null,
           sources: [
             {
               team: platform,
@@ -1818,6 +1847,7 @@ describe('a metric’s derivation on the settings page', () => {
         ...OTIF,
         derivation: {
           kind,
+          aggregate: null,
           sources: [
             { ...bpw, weight: weights?.[0] ?? null },
             { ...ckbir, weight: weights?.[1] ?? null },
@@ -2223,7 +2253,10 @@ describe("a metric's source icon on the settings page", () => {
 
   it('a derived metric on the settings page', async () => {
     metrics = [
-      { ...LEAD_TIME, derivation: { kind: 'mean', sources: [source(BPW), source(CKBIR)] } },
+      {
+        ...LEAD_TIME,
+        derivation: { kind: 'mean', sources: [source(BPW), source(CKBIR)], aggregate: null },
+      },
       BPW,
       CKBIR,
     ];
@@ -2244,7 +2277,10 @@ describe("a metric's source icon on the settings page", () => {
     metrics = [LEAD_TIME, BPW];
     serveSources((url, init) => {
       if (url.endsWith(`/metrics/${LEAD_TIME.id}`) && init.method === 'PATCH') {
-        metrics = [{ ...LEAD_TIME, derivation: { kind: 'mean', sources: [source(BPW)] } }, BPW];
+        metrics = [
+          { ...LEAD_TIME, derivation: { kind: 'mean', sources: [source(BPW)], aggregate: null } },
+          BPW,
+        ];
         return jsonResponse(metrics[0]);
       }
       return undefined;
@@ -2274,5 +2310,298 @@ describe("a metric's source icon on the settings page", () => {
     expect(
       within(frameOf('Lead time')).queryByRole('img', { name: en.sourceIcon.custom }),
     ).not.toBeInTheDocument();
+  });
+});
+
+/* An aggregate: the scenarios of add-aggregate-metrics in specs/derived-metrics. */
+describe('an aggregate on the settings page', () => {
+  const PLATFORM = { id: TEAM_ID, name: 'Platform' };
+  const TOTAL = metric({ id: 'metric-total', name: 'Total budget', group: null });
+  const CATALOGUE: MetricType[] = [
+    metricType({ id: 'type-budget', name: 'Budget consumed' }),
+    metricType({ id: 'type-old', name: 'Old budget', retired: true }),
+    metricType({ id: 'type-rag', name: 'RAG Status', value_domain: 'rag', direction: null }),
+  ];
+  const BUDGET = { id: 'type-budget', name: 'Budget consumed', value_domain: 'number' } as const;
+  const READING = 'Sum · All active projects · Budget consumed';
+
+  function project(code: string) {
+    return { id: `prj-${code}`, code, name: `Project ${code}`, active: true };
+  }
+
+  function found(code: string) {
+    return {
+      team: PLATFORM,
+      metric: {
+        id: `metric-${code}`,
+        name: 'Budget consumed',
+        project: project(code),
+        product: null,
+      },
+      weight: null,
+    };
+  }
+
+  function sumOver(
+    overrides: Partial<Aggregate> = {},
+    sources: Derivation['sources'] = [],
+  ): Derivation {
+    return {
+      kind: 'sum',
+      sources,
+      aggregate: {
+        scope: 'projects',
+        metric_type: BUDGET,
+        colour: null,
+        without_metric: [],
+        ...overrides,
+      },
+    };
+  }
+
+  beforeEach(() => {
+    types = CATALOGUE;
+    metrics = [TOTAL];
+  });
+
+  /** The metric's row, its own list item and not one of a list inside it. */
+  function row(): HTMLElement {
+    return screen.getByText('Total budget').closest('li')!;
+  }
+
+  async function openForm(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: 'Edit: Total budget' }));
+    return within(row());
+  }
+
+  function radio(form: ReturnType<typeof within>, name: string) {
+    return form.getByRole('radio', { name });
+  }
+
+  async function chooseKind(
+    user: ReturnType<typeof userEvent.setup>,
+    form: ReturnType<typeof within>,
+    kind: Derivation['kind'],
+  ) {
+    await user.selectOptions(form.getByLabelText(en.metrics.derivationKindLabel), kind);
+  }
+
+  it('A sum over all projects is set', async () => {
+    serve((_url, init) => {
+      if (init.method !== 'PATCH') return undefined;
+      metrics = [{ ...TOTAL, derivation: sumOver({}, [found('PRJ-042')]) }];
+      return jsonResponse(metrics[0]);
+    });
+    const user = userEvent.setup();
+    await renderSettings();
+
+    const form = await openForm(user);
+    await chooseKind(user, form, 'sum');
+    expect(radio(form, en.aggregate.scope_named)).toBeChecked();
+    expect(radio(form, en.aggregate.scope_products)).toBeInTheDocument();
+    await user.click(radio(form, en.aggregate.scope_projects));
+    expect(form.queryByRole('button', { name: en.metrics.addSource })).not.toBeInTheDocument();
+    const type = form.getByLabelText(en.metrics.typeLabel);
+    await within(type).findByRole('option', { name: 'Budget consumed' });
+    // Neither the retired type nor the RAG one.
+    expect(optionNames(type)).toEqual([en.aggregate.chooseType, 'Budget consumed']);
+    await user.selectOptions(type, 'type-budget');
+    await user.click(form.getByRole('button', { name: en.metrics.save }));
+
+    expect((lastBody() as { derivation: unknown }).derivation).toEqual({
+      kind: 'sum',
+      aggregate: { scope: 'projects', metric_type_id: 'type-budget' },
+    });
+    await waitFor(() => expect(row()).toHaveTextContent(READING));
+  });
+
+  it('A colour kind asks for a RAG type and a colour', async () => {
+    const user = userEvent.setup();
+    await renderSettings();
+
+    const form = await openForm(user);
+    await chooseKind(user, form, 'colour_percentage');
+
+    expect(form.queryByRole('radio', { name: en.aggregate.scope_named })).not.toBeInTheDocument();
+    expect(radio(form, en.aggregate.scope_projects)).toBeChecked();
+    expect(radio(form, en.aggregate.scope_products)).toBeInTheDocument();
+    const type = form.getByLabelText(en.metrics.typeLabel);
+    await within(type).findByRole('option', { name: 'RAG Status' });
+    expect(optionNames(type)).toEqual([en.aggregate.chooseType, 'RAG Status']);
+    await user.selectOptions(type, 'type-rag');
+    await user.click(form.getByRole('button', { name: en.metrics.save }));
+    const colour = form.getByLabelText(en.aggregate.colourLabel);
+    expect(form.getByRole('alert')).toHaveTextContent(en.aggregate.colourRequired);
+    expect(colour).toHaveAttribute('aria-invalid', 'true');
+    expect(writes()).toEqual([]);
+
+    await user.selectOptions(colour, 'red');
+    await user.click(form.getByRole('button', { name: en.metrics.save }));
+    expect((lastBody() as { derivation: unknown }).derivation).toEqual({
+      kind: 'colour_percentage',
+      aggregate: { scope: 'projects', metric_type_id: 'type-rag', colour: 'red' },
+    });
+  });
+
+  it('A type is missing', async () => {
+    const user = userEvent.setup();
+    await renderSettings();
+
+    const form = await openForm(user);
+    await chooseKind(user, form, 'sum');
+    await user.click(radio(form, en.aggregate.scope_projects));
+    await user.click(form.getByRole('button', { name: en.metrics.save }));
+
+    expect(form.getByRole('alert')).toHaveTextContent(en.aggregate.typeRequired);
+    expect(form.getByLabelText(en.metrics.typeLabel)).toHaveAttribute('aria-invalid', 'true');
+    expect(writes()).toEqual([]);
+  });
+
+  it('Changing the kind keeps what still fits', async () => {
+    metrics = [{ ...TOTAL, derivation: sumOver({ scope: 'products' }) }];
+    const user = userEvent.setup();
+    await renderSettings();
+
+    const form = await openForm(user);
+    const type = () => form.getByLabelText(en.metrics.typeLabel);
+    await within(type()).findByRole('option', { name: 'Budget consumed' });
+    // From a sum to a mean nothing is lost.
+    await chooseKind(user, form, 'mean');
+    expect(type()).toHaveValue('type-budget');
+    await user.click(radio(form, en.aggregate.scope_projects));
+    expect(type()).toHaveValue('type-budget');
+
+    await chooseKind(user, form, 'sum');
+    await chooseKind(user, form, 'colour_count');
+    expect(radio(form, en.aggregate.scope_projects)).toBeChecked();
+    expect(type()).toHaveValue('');
+    expect(form.getByLabelText(en.aggregate.colourLabel)).toHaveValue('');
+
+    // Back to a number kind, the scope stays too, not only the one a colour kind starts at.
+    await user.click(radio(form, en.aggregate.scope_products));
+    await chooseKind(user, form, 'sum');
+    expect(radio(form, en.aggregate.scope_products)).toBeChecked();
+
+    // A weighted mean takes no aggregate at all.
+    await chooseKind(user, form, 'weighted_mean');
+    expect(form.queryByRole('radio')).not.toBeInTheDocument();
+    expect(form.queryByLabelText(en.metrics.typeLabel)).not.toBeInTheDocument();
+    expect(form.getByRole('button', { name: en.metrics.addSource })).toBeInTheDocument();
+  });
+
+  it('keeps a type retired since on offer, and sends an aggregate only when it changed', async () => {
+    const old = { id: 'type-old', name: 'Old budget', value_domain: 'number' } as const;
+    metrics = [{ ...TOTAL, derivation: sumOver({ metric_type: old }, [found('PRJ-042')]) }];
+    const user = userEvent.setup();
+    await renderSettings();
+
+    let form = await openForm(user);
+    const type = form.getByLabelText(en.metrics.typeLabel);
+    await within(type).findByRole('option', { name: 'Old budget (retired)' });
+    expect(type).toHaveValue('type-old');
+    // It can be returned to after looking at another.
+    await user.selectOptions(type, 'type-budget');
+    await user.selectOptions(type, 'type-old');
+    await user.click(form.getByRole('button', { name: en.metrics.save }));
+    expect(lastBody()).not.toHaveProperty('derivation');
+
+    await waitFor(() => expect(screen.queryByLabelText(en.metrics.typeLabel)).toBeNull());
+    form = await openForm(user);
+    await chooseKind(user, form, 'mean');
+    await user.click(form.getByRole('button', { name: en.metrics.save }));
+    expect((lastBody() as { derivation: unknown }).derivation).toEqual({
+      kind: 'mean',
+      aggregate: { scope: 'projects', metric_type_id: 'type-old' },
+    });
+  });
+
+  it.each([
+    ['derivation.kind', 'derivation_aggregate.kind', en.metrics.derivationKindLabel],
+    ['derivation.aggregate', 'derivation_aggregate.with_sources', null],
+    ['derivation.aggregate.metric_type_id', 'metric_type.retired', en.metrics.typeLabel],
+    [
+      'derivation.aggregate.colour',
+      'derivation_aggregate.colour_required',
+      en.aggregate.colourLabel,
+    ],
+  ] as const)('shows a refusal of %s at its field', async (field, code, label) => {
+    metrics = [
+      {
+        ...TOTAL,
+        derivation: {
+          ...sumOver({
+            metric_type: { id: 'type-rag', name: 'RAG Status', value_domain: 'rag' },
+            colour: 'red',
+          }),
+          kind: 'colour_count',
+        },
+      },
+    ];
+    serve(() => errorResponse(422, field, code));
+    const user = userEvent.setup();
+    await renderSettings();
+
+    const form = await openForm(user);
+    await chooseKind(user, form, 'colour_percentage');
+    await user.click(form.getByRole('button', { name: en.metrics.save }));
+
+    expect(await form.findByRole('alert')).toHaveTextContent(en.errors[code]);
+    const at = label
+      ? form.getByLabelText(label)
+      : form.getByRole('radiogroup', { name: en.aggregate.scopeLegend });
+    expect(at).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('The sources and the gap are listed', async () => {
+    metrics = [
+      {
+        ...TOTAL,
+        derivation: sumOver({ without_metric: [{ project: project('PRJ-050'), product: null }] }, [
+          found('PRJ-042'),
+          found('PRJ-051'),
+        ]),
+      },
+    ];
+    const user = userEvent.setup();
+    await renderSettings('en', { email: MEMBER });
+
+    await user.click(within(row()).getByText(READING));
+
+    const list = within(row()).getByRole('list', { name: en.aggregate.found });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['PRJ-042 · Budget consumed', 'PRJ-051 · Budget consumed']);
+    expect(within(row()).getByText('No metric of this type: PRJ-050.')).toBeVisible();
+    expect(within(row()).queryByText(en.aggregate.foundNone)).not.toBeInTheDocument();
+  });
+
+  it('Nothing is found', async () => {
+    metrics = [{ ...TOTAL, derivation: sumOver() }];
+    await renderSettings();
+
+    expect(row()).toHaveTextContent(READING);
+    expect(within(row()).getByText(en.aggregate.foundNone)).toBeVisible();
+  });
+
+  it('reads an aggregate with its colour in Polish', async () => {
+    metrics = [
+      {
+        ...TOTAL,
+        derivation: {
+          ...sumOver({
+            metric_type: { id: 'type-rag', name: 'RAG Status', value_domain: 'rag' },
+            colour: 'red',
+          }),
+          kind: 'colour_count',
+        },
+      },
+    ];
+    await renderSettings('pl');
+
+    expect(row()).toHaveTextContent(
+      'Liczba statusów w kolorze: Czerwony · Wszystkie aktywne projekty · RAG Status',
+    );
   });
 });

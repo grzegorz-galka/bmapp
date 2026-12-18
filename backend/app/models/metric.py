@@ -27,7 +27,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
-from app.core.metric_enums import Colour, DerivationKind, Direction, ValueDomain
+from app.core.metric_enums import AggregateScope, Colour, DerivationKind, Direction, ValueDomain
 from app.models.employee import EMAIL_MAX_LENGTH, Employee, person_display_name
 from app.models.project import Product, Project
 from app.models.team import Team
@@ -74,7 +74,12 @@ DOMAIN_SHAPE = (
 
 
 def _enum(
-    enum: type[Direction] | type[Colour] | type[DerivationKind] | type[ValueDomain], name: str
+    enum: type[Direction]
+    | type[Colour]
+    | type[DerivationKind]
+    | type[ValueDomain]
+    | type[AggregateScope],
+    name: str,
 ) -> Enum:
     """A VARCHAR with a check constraint, storing the enum's lower-case value.
 
@@ -246,6 +251,24 @@ class Metric(Base):
             "derivation_kind IS NULL OR (project_id IS NULL AND product_id IS NULL)",
             name="ck_metrics_derivation_own",
         ),
+        CheckConstraint(
+            "num_nonnulls(aggregate_scope, aggregate_metric_type_id) <> 1",
+            name="ck_metrics_aggregate_whole",
+        ),
+        # Coalesced, as a check passes when it comes out null.
+        CheckConstraint(
+            "CASE WHEN aggregate_scope IS NULL"
+            " THEN coalesce(derivation_kind, '') NOT IN ('colour_count', 'colour_percentage')"
+            " ELSE coalesce(derivation_kind, '')"
+            " IN ('sum', 'mean', 'colour_count', 'colour_percentage') END",
+            name="ck_metrics_aggregate_kind",
+        ),
+        CheckConstraint(
+            "(aggregate_colour IS NOT NULL)"
+            " = (coalesce(derivation_kind, '') IN ('colour_count', 'colour_percentage'))",
+            name="ck_metrics_aggregate_colour",
+        ),
+        Index("ix_metrics_aggregate_metric_type_id", "aggregate_metric_type_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -273,9 +296,25 @@ class Metric(Base):
     #: The metric type this metric follows, or none. Set only when the metric
     #: is created, and cleared for good when it is detached.
     metric_type_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    #: How the number is worked out from `derivation_sources`, or none: typed in.
+    #: How the number is worked out, from `derivation_sources` or as an
+    #: aggregate, or none: typed in.
     derivation_kind: Mapped[DerivationKind | None] = mapped_column(
         _enum(DerivationKind, "metric_derivation_kind"), nullable=True
+    )
+    #: Set for an aggregate, which names no sources: they are the metrics of
+    #: the type below that belong to the team's active projects or products.
+    aggregate_scope: Mapped[AggregateScope | None] = mapped_column(
+        _enum(AggregateScope, "metric_aggregate_scope"), nullable=True
+    )
+    # RESTRICT backs the service's refusal to delete a type an aggregate names.
+    aggregate_metric_type_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("metric_types.id", ondelete="RESTRICT", name="fk_metrics_aggregate_type"),
+        nullable=True,
+    )
+    #: The colour an aggregate of a colour kind counts; none for every other kind.
+    aggregate_colour: Mapped[Colour | None] = mapped_column(
+        _enum(Colour, "metric_aggregate_colour"), nullable=True
     )
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -302,7 +341,13 @@ class Metric(Base):
         viewonly=True,
         lazy="joined",
     )
-    #: The sources of this metric's derivation, in order. Loaded only when
+    #: The type an aggregate covers, joined and view-only as `metric_type` is.
+    aggregate_metric_type: Mapped[MetricType | None] = relationship(
+        primaryjoin="foreign(Metric.aggregate_metric_type_id) == MetricType.id",
+        viewonly=True,
+        lazy="joined",
+    )
+    #: The named sources of this metric's derivation, in order. Loaded only when
     #: read; the board and the settings list load them for every metric at once.
     derivation_sources: Mapped[list[MetricDerivationSource]] = relationship(
         foreign_keys="MetricDerivationSource.metric_id",
@@ -311,11 +356,36 @@ class Metric(Base):
         passive_deletes=True,
     )
 
+    def attach_aggregate(self, found: AggregateFound) -> None:
+        """Keep what this metric's aggregate finds now, for `derivation` to return."""
+        self._aggregate_found = found
+
     @property
     def derivation(self) -> Derivation | None:
-        """The derivation as read, or none; its sources are touched only when there is one."""
+        """The derivation as read, or none; its sources are touched only when there is one.
+
+        An aggregate's are found by `load_derivations`, not here. Reading one
+        that was never loaded is an error rather than an aggregate with no
+        sources - and not an `AttributeError`, which Pydantic would take for
+        a metric without a derivation.
+        """
         if self.derivation_kind is None:
             return None
+        if self.aggregate_scope is not None:
+            found: AggregateFound | None = getattr(self, "_aggregate_found", None)
+            if found is None:
+                raise RuntimeError(f"The aggregate of metric {self.id} was never loaded.")
+            assert self.aggregate_metric_type is not None  # set with the scope
+            return Derivation(
+                self.derivation_kind,
+                found.sources,
+                Aggregate(
+                    self.aggregate_scope,
+                    self.aggregate_metric_type,
+                    self.aggregate_colour,
+                    found.without_metric,
+                ),
+            )
         return Derivation(
             self.derivation_kind,
             [
@@ -336,11 +406,39 @@ class DerivationSourceRef:
 
 
 @dataclass(frozen=True, slots=True)
+class AggregateGap:
+    """An active project or product with no metric of an aggregate's type: one of the two."""
+
+    project: Project | None
+    product: Product | None
+
+
+@dataclass(frozen=True, slots=True)
+class AggregateFound:
+    """What an aggregate finds now: its sources, and the projects or products without one."""
+
+    sources: list[DerivationSourceRef]
+    without_metric: list[AggregateGap]
+
+
+@dataclass(frozen=True, slots=True)
+class Aggregate:
+    """What an aggregate covers, as read, and the gaps in it."""
+
+    scope: AggregateScope
+    metric_type: MetricType
+    colour: Colour | None
+    without_metric: list[AggregateGap]
+
+
+@dataclass(frozen=True, slots=True)
 class Derivation:
-    """A metric's derivation as read: its kind and its sources in order."""
+    """A metric's derivation as read: its kind and its sources in order, named or found."""
 
     kind: DerivationKind
     sources: list[DerivationSourceRef]
+    #: None when the sources are named.
+    aggregate: Aggregate | None = None
 
 
 class MetricDerivationSource(Base):

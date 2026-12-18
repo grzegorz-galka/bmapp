@@ -15,7 +15,13 @@ from sqlalchemy.engine import Engine
 
 from alembic import command
 from tests.integration.metric_types_api import RAG_STATUS, add_rag_metric, catalogue
-from tests.integration.migration_db import api_on, database_at, insert, revision_of
+from tests.integration.migration_db import (
+    api_on,
+    database_at,
+    insert,
+    revision_of,
+    schema_of,
+)
 from tests.integration.teams_api import register
 
 
@@ -23,25 +29,6 @@ from tests.integration.teams_api import register
 def at_0015() -> Iterator[tuple[Config, Engine]]:
     with database_at("0015", "rag_migration") as database:
         yield database
-
-
-def _schema(engine: Engine) -> tuple[set[tuple[object, ...]], set[tuple[object, ...]]]:
-    """Every column and every constraint of the database, as PostgreSQL describes them."""
-    with engine.connect() as connection:
-        columns = connection.execute(
-            sa.text(
-                "SELECT table_name, column_name, data_type, character_maximum_length,"
-                " is_nullable, column_default"
-                " FROM information_schema.columns WHERE table_schema = 'public'"
-            )
-        )
-        constraints = connection.execute(
-            sa.text(
-                "SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid)"
-                " FROM pg_constraint WHERE connamespace = 'public'::regnamespace"
-            )
-        )
-        return {tuple(row) for row in columns}, {tuple(row) for row in constraints}
 
 
 def test_the_type_is_there_after_the_upgrade(at_0015: tuple[Config, Engine]) -> None:
@@ -104,19 +91,19 @@ def test_the_name_is_already_taken(at_0015: tuple[Config, Engine]) -> None:
 def test_the_upgrade_is_undone_and_made_again(at_0015: tuple[Config, Engine]) -> None:
     """Not a scenario: on an empty database the downgrade leaves nothing behind."""
     config, engine = at_0015
-    before = _schema(engine)
+    before = schema_of(engine)
     command.upgrade(config, "0016")
-    upgraded = _schema(engine)
+    upgraded = schema_of(engine)
 
     command.downgrade(config, "0015")
 
-    assert _schema(engine) == before
+    assert schema_of(engine) == before
     with engine.connect() as connection:
         assert connection.scalar(sa.text("SELECT count(*) FROM metric_types")) == 0
 
     command.upgrade(config, "0016")
 
-    assert _schema(engine) == upgraded
+    assert schema_of(engine) == upgraded
     with engine.connect() as connection:
         names = connection.scalars(sa.text("SELECT name FROM metric_types")).all()
     assert names == [RAG_STATUS]

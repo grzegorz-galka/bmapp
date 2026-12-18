@@ -1,18 +1,21 @@
 /**
  * A board's own metric worked out from other metrics recorded in the same
- * week: the editor in the create dialog and the change form, and how a
- * derivation reads on the metric's row.
+ * week, named one by one or found by an aggregate: the editor in the create
+ * dialog and the change form, and how a derivation reads on the metric's row.
  */
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import {
   DERIVATION_KINDS,
+  isColourKind,
+  type Aggregate,
+  type AggregateScope,
   type Derivation,
   type DerivationKind,
   type DerivationWrite,
   type MetricParent,
 } from '../../api/metrics';
-import { metricLabel } from '../../api/metricLabel';
+import { metricLabel, parentLabel } from '../../api/metricLabel';
 import { describeFieldFailure } from '../../i18n/apiErrors';
 import { useFormat } from '../../i18n/format';
 import {
@@ -23,6 +26,7 @@ import {
   TrashIcon,
 } from '../../components/icons';
 import { useTeams } from '../teams/useTeams';
+import { AggregateFields, ScopeChoice, type AggregateDraft } from './AggregateFields';
 import { useMetrics } from './useMetrics';
 import controls from '../../styles/controls.module.css';
 import teamStyles from '../teams/teams.module.css';
@@ -39,10 +43,14 @@ export interface DerivationSourceDraft {
   weight?: string;
 }
 
-/** What the editor holds: no kind for a metric that is typed in. */
+/**
+ * What the editor holds: no kind for a metric that is typed in. With an
+ * aggregate there are no sources: it finds them each time.
+ */
 export interface DerivationDraft {
   kind: DerivationKind | null;
   sources: DerivationSourceDraft[];
+  aggregate: AggregateDraft | null;
 }
 
 /** Reading and writing a weight in the active language: `useFormat()` provides both. */
@@ -51,7 +59,7 @@ export interface DecimalText {
   editableDecimal: (value: string | null) => string;
 }
 
-export const NO_DERIVATION: DerivationDraft = { kind: null, sources: [] };
+export const NO_DERIVATION: DerivationDraft = { kind: null, sources: [], aggregate: null };
 
 /** The weight a weighted mean's new source starts at: every source counts alike. */
 const FIRST_WEIGHT = '1';
@@ -61,6 +69,15 @@ export function toDerivationDraft(
   numbers: DecimalText,
 ): DerivationDraft {
   if (!derivation) return NO_DERIVATION;
+  if (derivation.aggregate) {
+    // Its sources are what it finds today, not what anyone named.
+    const { scope, metric_type, colour } = derivation.aggregate;
+    return {
+      kind: derivation.kind,
+      sources: [],
+      aggregate: { scope, metric_type_id: metric_type.id, colour },
+    };
+  }
   const weighted = derivation.kind === 'weighted_mean';
   return {
     kind: derivation.kind,
@@ -69,6 +86,7 @@ export function toDerivationDraft(
       metric_id: source.metric.id,
       ...(weighted ? { weight: numbers.editableDecimal(source.weight ?? FIRST_WEIGHT) } : {}),
     })),
+    aggregate: null,
   };
 }
 
@@ -82,6 +100,13 @@ export function toDerivationWrite(
   numbers: DecimalText,
 ): DerivationWrite | null {
   if (draft.kind === null) return null;
+  if (draft.aggregate) {
+    const { scope, metric_type_id, colour } = draft.aggregate;
+    return {
+      kind: draft.kind,
+      aggregate: { scope, metric_type_id, ...(isColourKind(draft.kind) ? { colour } : {}) },
+    };
+  }
   const weighted = draft.kind === 'weighted_mean';
   return {
     kind: draft.kind,
@@ -93,9 +118,17 @@ export function toDerivationWrite(
   };
 }
 
-/** A source still waiting for its metric to be chosen; it cannot be sent. */
+/**
+ * A source still waiting for its metric to be chosen, or an aggregate for its
+ * type or colour; it cannot be sent.
+ */
 export function isIncomplete(draft: DerivationDraft): boolean {
-  return draft.kind !== null && draft.sources.some((source) => source.metric_id === '');
+  if (draft.kind === null) return false;
+  if (draft.aggregate) {
+    const { metric_type_id, colour } = draft.aggregate;
+    return metric_type_id === '' || (isColourKind(draft.kind) && colour === null);
+  }
+  return draft.sources.some((source) => source.metric_id === '');
 }
 
 /**
@@ -109,8 +142,20 @@ export function hasUnreadableWeight(draft: DerivationDraft, numbers: DecimalText
   );
 }
 
-/** The fields the API reports a derivation's errors against. */
+/**
+ * The fields the API reports a derivation's errors against, as far as the
+ * editor shows them: an error on any other is the form's to show.
+ */
 export function derivationFields(draft: DerivationDraft): string[] {
+  if (draft.aggregate) {
+    return [
+      'derivation',
+      'derivation.kind',
+      'derivation.aggregate',
+      'derivation.aggregate.metric_type_id',
+      ...(isColourKind(draft.kind) ? ['derivation.aggregate.colour'] : []),
+    ];
+  }
   return [
     'derivation',
     'derivation.kind',
@@ -137,16 +182,42 @@ export function sourceName(
     : t('metrics.sourceOfTeam', { metric: label, team: source.team.name });
 }
 
+/** The kinds worked out over chosen metrics or over an aggregate, as the user chooses. */
+function takesEither(kind: DerivationKind | null): boolean {
+  return kind === 'sum' || kind === 'mean';
+}
+
 /**
+ * The draft under another kind, keeping what that kind can use. A colour kind
+ * is always an aggregate and reads RAG types, so between it and a number kind
+ * only the scope stays; a weighted mean and a delta take no aggregate.
+ *
  * A delta takes one source; anything past it is dropped. A weighted mean gives
  * every source without a weight the first one, and any other kind drops them.
  */
 function withKind(draft: DerivationDraft, kind: DerivationKind | null): DerivationDraft {
+  if (isColourKind(kind) || (draft.aggregate && takesEither(kind))) {
+    const aggregate =
+      draft.aggregate && isColourKind(draft.kind) === isColourKind(kind)
+        ? draft.aggregate
+        : { scope: draft.aggregate?.scope ?? 'projects', metric_type_id: '', colour: null };
+    return { kind, sources: [], aggregate };
+  }
   const kept = kind === 'delta' ? draft.sources.slice(0, 1) : draft.sources;
   const sources = kept.map(({ weight, ...source }) =>
     kind === 'weighted_mean' ? { ...source, weight: weight ?? FIRST_WEIGHT } : source,
   );
-  return { kind, sources };
+  return { kind, sources, aggregate: null };
+}
+
+/** The draft over another scope, its type and colour kept; null for chosen metrics. */
+function withScope(draft: DerivationDraft, scope: AggregateScope | null): DerivationDraft {
+  if (scope === null) return { ...draft, aggregate: null };
+  return {
+    ...draft,
+    sources: [],
+    aggregate: { metric_type_id: '', colour: null, ...draft.aggregate, scope },
+  };
 }
 
 function moved<T>(items: T[], from: number, to: number): T[] {
@@ -158,10 +229,10 @@ function moved<T>(items: T[], from: number, to: number): T[] {
 
 /**
  * The kind, then the ordered sources, each a team and then a metric of that
- * team's board. `metricId` is the metric being changed, never offered as its
+ * team's board, or for an aggregate what it covers. `metricId` is the metric being changed, never offered as its
  * own source; `stopped` says a save was held back by the editor's own checks:
- * a source without its metric, or a weight that is not a number. Without
- * `offerNone`, as where a derivation was chosen as the metric's source, a kind
+ * a source without its metric, a weight that is not a number, or an aggregate
+ * without its type or colour. Without `offerNone`, as where a derivation was chosen as the metric's source, a kind
  * must be chosen and "not derived" is not offered.
  */
 export function DerivationEditor({
@@ -235,7 +306,26 @@ export function DerivationEditor({
           </p>
         )}
       </div>
-      {value.kind !== null && (
+      {value.kind !== null && (takesEither(value.kind) || value.aggregate) && (
+        <ScopeChoice
+          idPrefix={id('scope')}
+          kind={value.kind}
+          scope={value.aggregate?.scope ?? null}
+          onChange={(scope) => onChange(withScope(value, scope))}
+          error={error}
+        />
+      )}
+      {value.kind !== null && value.aggregate && (
+        <AggregateFields
+          idPrefix={id('aggregate')}
+          kind={value.kind}
+          value={value.aggregate}
+          onChange={(aggregate) => onChange({ ...value, aggregate })}
+          error={error}
+          stopped={stopped}
+        />
+      )}
+      {value.kind !== null && !value.aggregate && (
         <>
           <ol className={styles.sources} aria-label={t('metrics.sourcesLabel')}>
             {value.sources.map((source, index) => (
@@ -448,6 +538,9 @@ function SourceRow({
   );
 }
 
+/** The kinds that read by how many sources were named: a colour kind never names any. */
+type NamedKind = Exclude<DerivationKind, 'delta' | 'colour_count' | 'colour_percentage'>;
+
 /**
  * How a derivation reads on the metric's row - "Mean of 6 metrics" - with its
  * sources in order on expand. Reading it is open to anyone who sees the row.
@@ -463,6 +556,16 @@ export function DerivationReading({
 }) {
   const { t } = useTranslation();
   const format = useFormat();
+  if (derivation.aggregate) {
+    return (
+      <AggregateReading
+        derivation={derivation}
+        aggregate={derivation.aggregate}
+        teamId={teamId}
+        idPrefix={idPrefix}
+      />
+    );
+  }
   // A weighted mean's sources read with their weights; no other kind has one.
   const names = derivation.sources.map((source) => {
     const name = sourceName(t, source, teamId);
@@ -486,7 +589,7 @@ export function DerivationReading({
     <details className={`${teamStyles.itemMeta} ${styles.sourcesPanel}`}>
       <summary>
         <ChevronRightIcon className={styles.chevron} width={14} height={14} />
-        {t(`metrics.derived_${derivation.kind}`, { count: names.length })}
+        {t(`metrics.derived_${derivation.kind as NamedKind}`, { count: names.length })}
       </summary>
       <ol id={listId} className={styles.sourceList}>
         {names.map((name, index) => (
@@ -494,5 +597,66 @@ export function DerivationReading({
         ))}
       </ol>
     </details>
+  );
+}
+
+/**
+ * An aggregate on the metric's row - "Sum · All active projects · Budget
+ * consumed" - with the metrics it finds now on expand, and the projects or
+ * products it finds none in. That nothing is found yet is said without expanding.
+ */
+function AggregateReading({
+  derivation,
+  aggregate,
+  teamId,
+  idPrefix,
+}: {
+  derivation: Derivation;
+  aggregate: Aggregate;
+  teamId: string;
+  idPrefix: string;
+}) {
+  const { t } = useTranslation();
+  const kind = t(`metrics.kind_${derivation.kind}`);
+  const reading = t('aggregate.reading', {
+    kind: aggregate.colour
+      ? t('aggregate.kindOfColour', { kind, colour: t(`status.${aggregate.colour}`) })
+      : kind,
+    scope: t(`aggregate.scope_${aggregate.scope}`),
+    type: aggregate.metric_type.name,
+  });
+  const { sources } = derivation;
+  const without = aggregate.without_metric.map(parentLabel).join(', ');
+  const foundId = `${idPrefix}-found`;
+
+  return (
+    <>
+      {sources.length === 0 && without === '' ? (
+        <span className={teamStyles.itemMeta}>{reading}</span>
+      ) : (
+        <details className={`${teamStyles.itemMeta} ${styles.sourcesPanel}`}>
+          <summary>
+            <ChevronRightIcon className={styles.chevron} width={14} height={14} />
+            {reading}
+          </summary>
+          {sources.length > 0 && (
+            <>
+              <p id={foundId} className={styles.hint}>
+                {t('aggregate.found')}
+              </p>
+              <ul aria-labelledby={foundId} className={styles.sourceList}>
+                {sources.map((source) => (
+                  <li key={source.metric.id}>{sourceName(t, source, teamId)}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          {without && <p className={styles.hint}>{t('aggregate.without', { names: without })}</p>}
+        </details>
+      )}
+      {sources.length === 0 && (
+        <span className={teamStyles.itemMeta}>{t('aggregate.foundNone')}</span>
+      )}
+    </>
   );
 }

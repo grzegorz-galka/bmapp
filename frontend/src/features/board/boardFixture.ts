@@ -2,12 +2,16 @@
 import { vi } from 'vitest';
 import type { Meeting, MeetingList } from '../../api/meetings';
 import type {
+  Aggregate,
   BoardMetric,
+  Colour,
+  DerivedValue,
   MeetingBoard,
   Metric,
   LinkedMetricType,
   MetricDefinition,
   MetricGroup,
+  MetricParent,
   MetricTrend,
   Threshold,
 } from '../../api/metrics';
@@ -205,6 +209,89 @@ export function ragTile(overrides: Partial<BoardMetric> = {}): BoardMetric {
         status: 'amber',
       },
     ],
+    ...overrides,
+  });
+}
+
+/** An active project of the team, as every metric read names it. */
+export function projectParent(code: string): MetricParent {
+  return { project: { id: `project-${code}`, code, name: code, active: true }, product: null };
+}
+
+/** An active product of the team, as every metric read names it. */
+export function productParent(name: string): MetricParent {
+  return { project: null, product: { id: `product-${name}`, name, active: true } };
+}
+
+/** The count of red over all active projects' "RAG Status"; overridden for another aggregate. */
+export function aggregateOf(overrides: Partial<Aggregate> = {}): Aggregate {
+  return {
+    scope: 'projects',
+    metric_type: { id: RAG_TYPE.id, name: RAG_TYPE.name, value_domain: 'rag' },
+    colour: 'red',
+    without_metric: [],
+    ...overrides,
+  };
+}
+
+/** A project's or product's metric an aggregate finds; a colour is a RAG status, else a number. */
+export interface FoundMetric {
+  parent: MetricParent;
+  name?: string;
+  value: string;
+}
+
+const isColour = (value: string): value is Colour => ['red', 'amber', 'green'].includes(value);
+
+/** "PRJ-041", "PRJ-042"... each with a "Health" of the given status or number. */
+export function foundIn(...values: string[]): FoundMetric[] {
+  return values.map((value, index) => ({ parent: projectParent(`PRJ-04${index + 1}`), value }));
+}
+
+/**
+ * What deriving an aggregate answers at a meeting. Its sources also serve as
+ * the metric's own list: see `aggregateMetric`.
+ */
+export function aggregateAnswer(
+  value: string,
+  found: FoundMetric[],
+  overrides: Partial<Pick<DerivedValue, 'kind' | 'aggregate'>> = {},
+  date = '2026-10-14',
+): DerivedValue {
+  return {
+    value,
+    kind: 'colour_count',
+    aggregate: aggregateOf(),
+    sources: found.map(({ parent, name = 'Health', value: each }) => ({
+      team: { id: TEAM_ID, name: TEAM.name },
+      metric: { id: `metric-${parent.project?.code ?? parent.product?.name}`, name, ...parent },
+      meeting_id: `m-${date}`,
+      date,
+      value: isColour(each) ? null : each,
+      rag: isColour(each) ? each : null,
+      previous: null,
+      weight: null,
+    })),
+    ...overrides,
+  };
+}
+
+/** The board's own metric "At risk", worked out as `answer` was. */
+export function aggregateMetric(
+  { kind, sources, aggregate }: DerivedValue,
+  overrides: Partial<MetricDefinition> = {},
+): MetricDefinition {
+  return definition({
+    id: 'metric-at-risk',
+    name: 'At risk',
+    unit: '',
+    decimals: 0,
+    direction: 'lower_is_better',
+    derivation: {
+      kind,
+      sources: sources.map(({ team, metric, weight }) => ({ team, metric, weight })),
+      aggregate,
+    },
     ...overrides,
   });
 }

@@ -6,8 +6,13 @@
  */
 import type { Derivation, MetricParent } from './metrics';
 
+/** A project by its code, a product by its name; nothing for neither. */
+export function parentLabel({ project, product }: MetricParent): string | undefined {
+  return project?.code ?? product?.name;
+}
+
 export function metricLabel(metric: MetricParent & { name: string }): string {
-  const parent = metric.project?.code ?? metric.product?.name;
+  const parent = parentLabel(metric);
   return parent ? `${parent} · ${metric.name}` : metric.name;
 }
 

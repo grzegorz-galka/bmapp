@@ -3,7 +3,7 @@ import { metricLabel, metricSource } from './metricLabel';
 
 const PROJECT = { id: 'p1', code: 'PRJ-042', name: 'Billing rewrite', active: true };
 const PRODUCT = { id: 'd1', name: 'Customer portal', active: true };
-const MEAN = { kind: 'mean' as const, sources: [] };
+const MEAN = { kind: 'mean' as const, sources: [], aggregate: null };
 
 describe('metricSource', () => {
   it("a project's metric", () => {
