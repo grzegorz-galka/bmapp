@@ -642,7 +642,7 @@ export const en = {
     detachLabel: 'Detach from type: {{name}}',
     detachHeading: 'Detach “{{name}}” from its type?',
     detachBody:
-      'The metric will stop following the metric type “{{type}}”. It keeps the type’s thresholds as its own, and from then on its unit, decimals and thresholds are changed on this board. It cannot be linked again.',
+      'The metric will stop following the metric type “{{type}}”. It keeps the type’s thresholds as its own, and from then on its unit, decimals and thresholds are changed on this board. It cannot be linked again. Metrics worked out over all projects or products will no longer count it.',
     detaching: 'Detaching…',
     // The board's own groups, and arranging its metrics in them.
     groupsLabel: 'Groups and their metrics',
@@ -679,6 +679,8 @@ export const en = {
     kind_sum: 'Sum',
     kind_weighted_mean: 'Weighted mean',
     kind_delta: 'Change since previous meeting',
+    kind_colour_count: 'Count of a colour',
+    kind_colour_percentage: 'Percentage of a colour',
     derivationHint:
       '“Derive” in the recording view works the number out from the sources’ numbers in the same week. It is then saved as a typed number.',
     deltaHint: 'A change since the previous meeting takes exactly one source.',
@@ -708,6 +710,43 @@ export const en = {
     derived_weighted_mean_many: 'Weighted mean of {{count}} metrics',
     derived_weighted_mean_other: 'Weighted mean of {{count}} metrics',
     derived_delta: 'Change since previous meeting of {{source}}',
+  },
+  // A metric worked out over all of a team's active projects or products.
+  aggregate: {
+    scopeLegend: 'Worked out from',
+    scope_named: 'Chosen metrics',
+    scope_projects: 'All active projects',
+    scope_products: 'All active products',
+    chooseType: 'Choose a metric type',
+    typeRequired: 'Choose a metric type.',
+    noTypes: 'There is no metric type this can use.',
+    colourLabel: 'Colour',
+    chooseColour: 'Choose a colour',
+    colourRequired: 'Choose a colour.',
+    hint: 'Covers every metric of the type that belongs to an active project or product when it is derived.',
+    // "Sum · All active projects · Budget consumed".
+    reading: '{{kind}} · {{scope}} · {{type}}',
+    // A kind with the colour it looks for: "Count of a colour: Red".
+    kindOfColour: '{{kind}}: {{colour}}',
+    found: 'Metrics found now',
+    foundNone: 'No metric of this type is found yet.',
+    without: 'No metric of this type: {{names}}.',
+    prefilled: 'Filled in from the metric type or the colour. Change them if they are not right.',
+    noteColour: '{{colour}}: {{n}} of {{total}}.',
+    statusMissing: '{{name}} has no status for that week.',
+    noSources_projects: 'No active project has a metric of this type.',
+    noSources_products: 'No active product has a metric of this type.',
+    staleStatuses: 'The statuses now give {{value}}.',
+    staleNumbers: 'The numbers now give {{value}}.',
+    sourceStatus: 'Status',
+    detailIntro_projects:
+      'Worked out again for the meeting on {{date}} from the projects active today. Nothing is recorded.',
+    detailIntro_products:
+      'Worked out again for the meeting on {{date}} from the products active today. Nothing is recorded.',
+    detailChanged_projects:
+      'The values or the active projects have changed since: {{recorded}} was recorded, they now give {{derived}}.',
+    detailChanged_products:
+      'The values or the active products have changed since: {{recorded}} was recorded, they now give {{derived}}.',
   },
   sourceIcon: {
     project: 'Project {{code}}',
@@ -1023,8 +1062,14 @@ export const en = {
       'A weight is a number greater than 0 with at most 6 decimal places, and only a weighted mean takes one.',
     'metric.derivation_source':
       'Another metric on this board is derived from this one. Change that derivation first.',
-    'derivation.source_missing': 'A source has no number for that week.',
+    'derivation.source_missing': 'A source has no value for that week.',
     'derivation.previous_missing': 'The source has no number at its team’s previous meeting.',
+    'derivation.no_sources': 'No metric of the chosen type is found.',
+    'derivation_aggregate.with_sources':
+      'A metric is worked out from chosen metrics or from all projects or products, not from both.',
+    'derivation_aggregate.kind': 'This cannot be worked out from these metrics.',
+    'derivation_aggregate.colour_required': 'Choose a colour.',
+    'derivation_aggregate.colour_not_allowed': 'Only a count or a percentage takes a colour.',
     'derivation.none': 'This metric is not derived.',
     'metric_group_name.blank': 'Enter a group name.',
     'metric_group_name.too_long': 'A group name can be at most 200 characters.',
@@ -1072,7 +1117,7 @@ export const en = {
     'metric_type.not_found': 'This metric type no longer exists.',
     'metric_type.retired': 'This metric type is retired. Choose an active one.',
     'metric_type.in_use':
-      'Metrics are linked to this metric type. Retire it instead of deleting it.',
+      'Metrics are linked to this metric type or worked out over it. Retire it instead of deleting it.',
     'metric.type_linked':
       'This metric follows its metric type: its unit, decimals, direction and thresholds are changed on the type, or detach the metric first.',
     'metric.not_type_linked': 'This metric is not linked to a metric type.',

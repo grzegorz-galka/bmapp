@@ -29,7 +29,14 @@ from app.core.exceptions import (
     ThresholdShapeError,
     ThresholdToleranceNegativeError,
 )
-from app.core.metric_enums import Colour, DerivationKind, Direction, Status, ValueDomain
+from app.core.metric_enums import (
+    AggregateScope,
+    Colour,
+    DerivationKind,
+    Direction,
+    Status,
+    ValueDomain,
+)
 from app.models import (
     COLOUR_MEANING_MAX_LENGTH,
     METRIC_DECIMALS_MAX,
@@ -150,16 +157,26 @@ class DerivationSourceWrite(BaseModel):
     weight: ExactDecimal | None = None
 
 
+class AggregateWrite(BaseModel):
+    """All active projects or products of the board's team, and the type of metric they share."""
+
+    scope: AggregateScope
+    metric_type_id: uuid.UUID
+    #: The colour a count or percentage of one is of; given for no other kind.
+    colour: Colour | None = None
+
+
 class DerivationWrite(BaseModel):
-    """How a board's own metric is worked out: a kind over sources, in order.
+    """How a board's own metric is worked out: a kind over sources, in order, or an aggregate.
 
     How many sources the kind takes, whether each is on its board and whether
     it carries the weight its kind asks for, is checked by the service, which
-    knows the boards.
+    knows the boards. So is whether the kind fits the aggregate and its type.
     """
 
     kind: DerivationKind
-    sources: list[DerivationSourceWrite]
+    sources: list[DerivationSourceWrite] = Field(default_factory=list)
+    aggregate: AggregateWrite | None = None
 
 
 class MetricCreate(_MetricFields):
@@ -643,13 +660,40 @@ class DerivationSourceRead(BaseModel):
     weight: ExactDecimal | None = None
 
 
+class AggregateTypeRead(NamedRead):
+    """The metric type an aggregate covers, and what its values are."""
+
+    value_domain: ValueDomain
+
+
+class AggregateGapRead(_MetricParentRead):
+    """An active project or product with no metric of an aggregate's type."""
+
+
+class AggregateRead(BaseModel):
+    """What an aggregate covers, and which projects or products it finds no metric in."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    scope: AggregateScope
+    metric_type: AggregateTypeRead
+    #: Set for a count or percentage of a colour only.
+    colour: Colour | None
+    without_metric: list[AggregateGapRead]
+
+
 class DerivationRead(BaseModel):
-    """A metric's derivation: its kind and its sources in order."""
+    """A metric's derivation: its kind and its sources in order.
+
+    An aggregate's sources are the metrics it finds now.
+    """
 
     model_config = ConfigDict(from_attributes=True)
 
     kind: DerivationKind
     sources: list[DerivationSourceRead]
+    #: None when the sources are named.
+    aggregate: AggregateRead | None = None
 
 
 class MetricDefinitionRead(_MetricParentRead):
@@ -719,11 +763,16 @@ class DerivedReading(BaseModel):
     value: ExactDecimal
 
 
-class DerivedSource(DerivedReading):
-    """One source as a derived number used it: where it was read, and its number."""
+class DerivedSource(BaseModel):
+    """One source as a derived number used it: where it was read, and its number or RAG status."""
 
     team: NamedRead
     metric: NamedMetricRead
+    meeting_id: uuid.UUID
+    date: datetime.date
+    #: Exactly one of the two, by what the source's values are.
+    value: ExactDecimal | None
+    rag: Colour | None = None
     #: For a delta, the number at the source team's previous meeting; else none.
     previous: DerivedReading | None
     #: For a weighted mean, the weight this source's number was given; else none.
@@ -731,7 +780,7 @@ class DerivedSource(DerivedReading):
 
 
 class DerivedValue(BaseModel):
-    """The number a derivation gives at a meeting, and the numbers it was worked out from.
+    """The number a derivation gives at a meeting, and the values it was worked out from.
 
     Nothing is recorded: the member saves the number as any typed one.
     """
@@ -739,6 +788,8 @@ class DerivedValue(BaseModel):
     value: ExactDecimal
     kind: DerivationKind
     sources: list[DerivedSource]
+    #: As the metric's derivation reads it; None when the sources are named.
+    aggregate: AggregateRead | None = None
 
 
 class MetricValueRead(BaseModel):

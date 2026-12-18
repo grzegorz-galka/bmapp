@@ -13,7 +13,7 @@ from app.core.exceptions import (
     ThresholdShapeError,
     ThresholdToleranceNegativeError,
 )
-from app.core.metric_enums import Colour, DerivationKind, Direction, ValueDomain
+from app.core.metric_enums import AggregateScope, Colour, DerivationKind, Direction, ValueDomain
 from app.main import _validation_code
 from app.schemas import (
     DerivedValue,
@@ -326,7 +326,51 @@ def test_a_metric_reads_with_no_derivation_unless_it_has_one() -> None:
     assert read.model_dump(mode="json")["derivation"] == {
         "kind": "mean",
         "sources": [{"team": team, "metric": metric, "weight": None}],
+        "aggregate": None,
     }
+
+
+def _aggregate(**fields: Any) -> dict[str, Any]:
+    return {"scope": "projects", "metric_type_id": TYPE, **fields}
+
+
+def test_an_aggregate_takes_the_place_of_the_sources() -> None:
+    """The service, which knows the type, checks how the kind, type and colour fit."""
+    summed = MetricChange(derivation={"kind": "sum", "aggregate": _aggregate()}).derivation  # type: ignore[arg-type]
+    counted = MetricChange(
+        derivation={"kind": "colour_count", "aggregate": _aggregate(colour="red")}  # type: ignore[arg-type]
+    ).derivation
+
+    assert summed is not None and summed.aggregate is not None
+    assert (summed.sources, summed.aggregate.scope) == ([], AggregateScope.PROJECTS)
+    assert (str(summed.aggregate.metric_type_id), summed.aggregate.colour) == (TYPE, None)
+    assert counted is not None and counted.aggregate is not None
+    assert (counted.kind, counted.aggregate.colour) == (DerivationKind.COLOUR_COUNT, Colour.RED)
+
+
+@pytest.mark.parametrize("field", ["scope", "metric_type_id", "colour"])
+def test_an_aggregates_fields_are_of_their_vocabulary(field: str) -> None:
+    derivation = {"kind": "sum", "aggregate": _aggregate(**{field: "everything"})}
+
+    assert _published_code(MetricCreate, **_metric(derivation=derivation)) == (
+        ("derivation", "aggregate", field),
+        "request.invalid_field",
+    )
+
+
+def test_an_aggregate_reads_with_its_type_and_its_gaps() -> None:
+    project = {"id": SOURCE_A, "code": "PRJ-050", "name": "Portal", "active": True}
+    aggregate = {
+        "scope": "projects",
+        "metric_type": {"id": TYPE, "name": "RAG Status", "value_domain": "rag"},
+        "colour": "red",
+        "without_metric": [{"project": project, "product": None}],
+    }
+    derivation = {"kind": "colour_count", "sources": [], "aggregate": aggregate}
+
+    read = MetricDefinitionRead.model_validate(_definition(derivation=derivation))
+
+    assert read.model_dump(mode="json")["derivation"] == derivation
 
 
 # Metric types

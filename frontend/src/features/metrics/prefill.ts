@@ -1,9 +1,17 @@
 /**
  * What a derived metric being created takes from its sources (design decision
  * 3 of guided-metric-creation): a type, or the unit, decimals and direction
- * where every source agrees. Never a threshold.
+ * where every source agrees. An aggregate, whose sources are not known yet,
+ * takes them from its type or its colour. Never a threshold.
  */
-import type { DerivationKind, Direction, LinkedMetricType } from '../../api/metrics';
+import {
+  isColourKind,
+  type Colour,
+  type DerivationKind,
+  type Direction,
+  type LinkedMetricType,
+} from '../../api/metrics';
+import type { MetricType } from '../../api/metricTypes';
 
 /** A source metric as the derivation editor reads it. */
 export interface PrefillSource {
@@ -45,4 +53,38 @@ export function prefillFromSources(kind: DerivationKind, sources: PrefillSource[
     prefill.direction = direction;
   }
   return prefill;
+}
+
+/** Fewer reds and more greens are better; amber could be meant either way, so it is asked. */
+const DIRECTION_OF: Partial<Record<Colour, Direction>> = {
+  red: 'lower_is_better',
+  green: 'higher_is_better',
+};
+
+/**
+ * An aggregate's defaults. Every source has its type, so a mean and a sum take
+ * what that type gives, the mean following it. A colour kind counts statuses,
+ * so its own unit and decimals come from the kind. `type` is undefined while
+ * the catalogue does not hold it.
+ */
+export function prefillFromAggregate(
+  kind: DerivationKind,
+  colour: Colour | null,
+  type: Pick<MetricType, 'id' | 'unit' | 'decimals' | 'direction'> | undefined,
+): Prefill {
+  if (isColourKind(kind)) {
+    const direction = colour ? DIRECTION_OF[colour] : undefined;
+    return {
+      unit: kind === 'colour_percentage' ? '%' : '',
+      decimals: 0,
+      ...(direction ? { direction } : {}),
+    };
+  }
+  if (!type) return {};
+  return {
+    ...(kind === 'mean' ? { typeId: type.id } : {}),
+    unit: type.unit,
+    decimals: type.decimals,
+    ...(type.direction ? { direction: type.direction } : {}),
+  };
 }

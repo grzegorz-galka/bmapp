@@ -408,24 +408,29 @@ class MetricTypeNotFoundError(DomainError):
 
 
 class MetricTypeRetiredError(DomainError):
-    """Raised when a new metric is linked to a retired metric type."""
+    """Raised when a new metric is linked to a retired metric type, or an aggregate set over one."""
 
     status_code = 409
-    field = "metric_type_id"
     code = "metric_type.retired"
 
-    def __init__(self, metric_type_id: object) -> None:
-        super().__init__(f"Metric type {metric_type_id} is retired; choose another.")
+    def __init__(self, metric_type_id: object, field: str = "metric_type_id") -> None:
+        super().__init__(f"Metric type {metric_type_id} is retired; choose another.", field)
 
 
 class MetricTypeInUseError(DomainError):
-    """Raised when a metric type some metric is linked to is deleted; retire it instead."""
+    """Raised when a metric type in use is deleted; retire it instead.
+
+    In use is linked to a metric, or named by an aggregate.
+    """
 
     status_code = 409
     code = "metric_type.in_use"
 
     def __init__(self, metric_type_id: object) -> None:
-        super().__init__(f"Metric type {metric_type_id} has linked metrics; retire it instead.")
+        super().__init__(
+            f"Metric type {metric_type_id} has metrics linked to it or worked out over it; "
+            "retire it instead."
+        )
 
 
 class MetricTypeLinkedError(DomainError):
@@ -679,6 +684,53 @@ class DerivationSourceWeightInvalidError(DomainError):
         )
 
 
+class AggregateWithSourcesError(DomainError):
+    """Raised when a derivation carries both an aggregate and named sources."""
+
+    status_code = 422
+    field = "derivation.aggregate"
+    code = "derivation_aggregate.with_sources"
+
+    def __init__(self) -> None:
+        super().__init__("An aggregate finds its sources; it cannot be given beside named ones.")
+
+
+class AggregateKindError(DomainError):
+    """Raised when a kind does not fit the aggregate, its type's value domain, or named sources."""
+
+    status_code = 422
+    field = "derivation.kind"
+    code = "derivation_aggregate.kind"
+
+    def __init__(self, kind: object) -> None:
+        super().__init__(
+            f"The kind {kind} does not fit: an aggregate over a number type is a sum or a mean, "
+            "and one over a RAG type, and nothing else, a count or percentage of a colour."
+        )
+
+
+class AggregateColourRequiredError(DomainError):
+    """Raised when a count or percentage of a colour does not say which colour."""
+
+    status_code = 422
+    field = "derivation.aggregate.colour"
+    code = "derivation_aggregate.colour_required"
+
+    def __init__(self) -> None:
+        super().__init__("A count or percentage of a colour needs the colour.")
+
+
+class AggregateColourNotAllowedError(DomainError):
+    """Raised when an aggregate that computes with numbers is given a colour."""
+
+    status_code = 422
+    field = "derivation.aggregate.colour"
+    code = "derivation_aggregate.colour_not_allowed"
+
+    def __init__(self) -> None:
+        super().__init__("Only a count or percentage of a colour takes one.")
+
+
 class DerivationNoneError(DomainError):
     """Raised when a value is derived for a metric that has no derivation."""
 
@@ -690,15 +742,30 @@ class DerivationNoneError(DomainError):
 
 
 class DerivationSourceMissingError(DomainError):
-    """A source has no number in the week: no meeting, none recorded, or retired."""
+    """A source has no value in the week: no meeting, none recorded, or retired.
+
+    `source` is a named source's index. An aggregate's is its metric's
+    identifier instead: the list is found anew on each read, so an index could
+    point a page loaded earlier at another project.
+    """
 
     status_code = 409
     code = "derivation.source_missing"
 
-    def __init__(self, index: int, team_name: str, metric_name: str) -> None:
+    def __init__(self, source: object, team_name: str, metric_name: str) -> None:
         super().__init__(
-            f"{metric_name!r} of {team_name!r} has no number that week.", f"sources[{index}]"
+            f"{metric_name!r} of {team_name!r} has no value that week.", f"sources[{source}]"
         )
+
+
+class DerivationNoSourcesError(DomainError):
+    """Raised when an aggregate is derived and finds no metric of its type: not 0, but nothing."""
+
+    status_code = 409
+    code = "derivation.no_sources"
+
+    def __init__(self, metric_id: object) -> None:
+        super().__init__(f"Metric {metric_id}'s aggregate finds no metric to derive from.")
 
 
 class DerivationPreviousMissingError(DomainError):

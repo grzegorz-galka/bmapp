@@ -3,6 +3,7 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import {
   COLOURS,
+  isColourKind,
   meaningOf,
   type BoardMetric,
   type Colour,
@@ -14,9 +15,9 @@ import { metricLabel } from '../../api/metricLabel';
 import { describeFailure } from '../../i18n/apiErrors';
 import { useFormat } from '../../i18n/format';
 import { describeThreshold, describeValue, StatusBadge } from '../metrics/display';
-import { notDerivedMessage } from './derivationMessages';
+import { notDerivedMessage, sameDecimal, withoutMetricMessage } from './derivationMessages';
 import { groupMetrics } from './groupMetrics';
-import { useDeriveValue, useRecordValue } from './useBoard';
+import { useDerivation, useDeriveValue, useRecordValue } from './useBoard';
 import controls from '../../styles/controls.module.css';
 import teamStyles from '../teams/teams.module.css';
 import meetingStyles from '../meetings/meetings.module.css';
@@ -196,7 +197,7 @@ type RowState =
 
 type Format = ReturnType<typeof useFormat>;
 
-/** The numbers a derived value was worked out from, in one line. */
+/** The numbers a derived value was worked out from, or how many statuses have the colour. */
 function derivedNote(t: TFunction, format: Format, derived: DerivedValue): string {
   if (derived.kind === 'delta') {
     const [source] = derived.sources;
@@ -207,19 +208,42 @@ function derivedNote(t: TFunction, format: Format, derived: DerivedValue): strin
       previousDate: source?.previous ? format.meetingDate(source.previous.date) : '',
     });
   }
+  if (derived.kind === 'colour_count' || derived.kind === 'colour_percentage') {
+    const colour = derived.aggregate?.colour;
+    return t('aggregate.noteColour', {
+      colour: colour ? t(`status.${colour}`) : '',
+      n: derived.sources.filter((source) => source.rag === colour).length,
+      total: derived.sources.length,
+    });
+  }
   // A weighted mean names each number with the weight it was given.
   const weighted = derived.kind === 'weighted_mean';
   return t(`recording.derivedNote_${derived.kind}`, {
     n: derived.sources.length,
     values: derived.sources
       .map((source) => {
-        const value = format.exactDecimal(source.value);
+        const value = source.value === null ? '' : format.exactDecimal(source.value);
         return weighted && source.weight != null
           ? t('recording.weightedValue', { value, weight: format.exactDecimal(source.weight) })
           : value;
       })
       .join(' · '),
   });
+}
+
+/** Whether the board shows two numbers alike, at the metric's decimals. */
+function shownAlike(format: Format, decimals: number, a: string, b: string): boolean {
+  // Rounded by the board's own formatter and read back, so that the two never
+  // round differently and "-0" is 0. Decimal strings throughout, never a float.
+  const shown = (value: string) =>
+    format.parseDecimal(format.metricValue(value, decimals, '')) ?? value;
+  return sameDecimal(shown(a), shown(b));
+}
+
+/** What "Derive" last gave on a row: the lines that explain it, and the number. */
+interface DerivedNote {
+  lines: string[];
+  value: string;
 }
 
 function RecordingRow({
@@ -241,7 +265,15 @@ function RecordingRow({
   const derive = useDeriveValue(teamId, meetingId);
   const { metric } = entry;
   const rag = metric.value_domain === 'rag';
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<DerivedNote | null>(null);
+  const aggregate = metric.derivation?.aggregate ?? null;
+  // Asked only where a difference could still be put right by recording again.
+  const now = useDerivation(
+    teamId,
+    meetingId,
+    metric.id,
+    mode === 'edit' && aggregate !== null && entry.value !== null,
+  );
   // Seeded once: what the member is typing is never overwritten by a refetch.
   const [value, setValue] = useState(() => format.editableDecimal(entry.value));
   const [comment, setComment] = useState(entry.comment ?? '');
@@ -300,7 +332,9 @@ function RecordingRow({
       onSuccess: (derived) => {
         const text = format.editableDecimal(derived.value);
         setValue(text);
-        setNote(derivedNote(t, format, derived));
+        const gap = withoutMetricMessage(t, derived.aggregate);
+        const used = derivedNote(t, format, derived);
+        setNote({ lines: gap ? [used, gap] : [used], value: derived.value });
         setState('idle');
         save(text);
       },
@@ -356,12 +390,32 @@ function RecordingRow({
     );
   }
 
+  const alike = (a: string, b: string) => shownAlike(format, metric.decimals, a, b);
+  /*
+   * What the sources give now, when that is not what is recorded. A refusal says
+   * nothing, also one that follows an answer: the query then still holds the old
+   * data, hence `isSuccess`. Nor is there anything to add while the note gives
+   * the same number, as between "Derive" and the board reading back what it saved.
+   */
+  const stale =
+    aggregate &&
+    entry.value !== null &&
+    now.isSuccess &&
+    !alike(entry.value, now.data.value) &&
+    !(note && alike(note.value, now.data.value))
+      ? t(isColourKind(now.data.kind) ? 'aggregate.staleStatuses' : 'aggregate.staleNumbers', {
+          value: format.metricValue(now.data.value, metric.decimals, metric.unit),
+        })
+      : null;
+  // Once the sources give something else, what "Derive" said of them is out of date.
+  const currentNote = stale ? null : note;
+
   const message =
     state === 'notANumber'
       ? t('recording.notANumber', { example: format.metricValue('95.3', 1, '') })
       : state === 'failed'
         ? describeFailure(t, record.error)
-        : state === 'notDerived'
+        : state === 'notDerived' && !stale
           ? notDerivedMessage(t, entry, derive.error)
           : state === 'commentNeeded' && lacksComment
             ? t('rag.commentNeeded', { status: t(`status.${colour}`) })
@@ -370,7 +424,7 @@ function RecordingRow({
 
   // The row's message, on a line of its own as wide as the table, so a refusal
   // naming several sources does not stretch any one column (D4).
-  const hasMessage = Boolean(note) || Boolean(meaning) || Boolean(message);
+  const hasMessage = Boolean(currentNote) || Boolean(stale) || Boolean(meaning) || Boolean(message);
   const describedBy = hasMessage ? id('message') : undefined;
 
   return (
@@ -457,7 +511,12 @@ function RecordingRow({
       {hasMessage && (
         <tr className={styles.messageRow}>
           <td id={id('message')} colSpan={COLUMNS}>
-            {note && <p className={styles.messageNote}>{note}</p>}
+            {currentNote?.lines.map((line) => (
+              <p key={line} className={styles.messageNote}>
+                {line}
+              </p>
+            ))}
+            {stale && <p className={styles.messageNote}>{stale}</p>}
             {meaning && colour && (
               <p className={styles.messageNote}>
                 {t('rag.meaning', { status: t(`status.${colour}`), meaning })}

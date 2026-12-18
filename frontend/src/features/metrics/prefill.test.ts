@@ -5,7 +5,7 @@
  * what is pre-filled; the dialog's own part is in CreateMetricDialog.test.tsx.
  */
 import { describe, expect, it } from 'vitest';
-import { prefillFromSources, type PrefillSource } from './prefill';
+import { prefillFromAggregate, prefillFromSources, type PrefillSource } from './prefill';
 
 function source(overrides: Partial<PrefillSource> = {}): PrefillSource {
   return {
@@ -66,6 +66,20 @@ describe('pre-filling a derived metric from its sources', () => {
     // A delta of a metric that is better one way takes that way.
     expect(prefillFromSources('delta', [source({ direction: 'lower_is_better' })])).toMatchObject({
       direction: 'lower_is_better',
+    });
+  });
+});
+
+describe('pre-filling an aggregate', () => {
+  it('takes green as better when higher, and leaves amber open', () => {
+    expect(prefillFromAggregate('colour_count', 'green', undefined)).toEqual({
+      unit: '',
+      decimals: 0,
+      direction: 'higher_is_better',
+    });
+    expect(prefillFromAggregate('colour_percentage', 'amber', undefined)).toEqual({
+      unit: '%',
+      decimals: 0,
     });
   });
 });

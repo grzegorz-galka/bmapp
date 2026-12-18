@@ -691,3 +691,166 @@ describe('a RAG metric in the create dialog', () => {
     ).toEqual([en.metrics.chooseMetric, 'Revenue']);
   });
 });
+
+describe("an aggregate's definition is pre-filled", () => {
+  const BUGS = metricType({
+    id: 'type-bugs',
+    name: 'Open bugs',
+    unit: 'pcs',
+    decimals: 0,
+    direction: 'lower_is_better',
+  });
+
+  /** An aggregate over all active projects, up to the type step. */
+  async function aggregate(
+    user: User,
+    kind: 'sum' | 'mean' | 'colour_count' | 'colour_percentage',
+    typeId: string,
+    colour?: 'red' | 'amber' | 'green',
+  ) {
+    const dialog = await openDialog(user);
+    await user.click(dialog.getByRole('radio', { name: create.source_derivation }));
+    await user.selectOptions(dialog.getByLabelText(en.metrics.derivationKindLabel), kind);
+    await user.click(dialog.getByRole('radio', { name: en.aggregate.scope_projects }));
+    const type = dialog.getByLabelText(en.metrics.typeLabel);
+    const name = types.find((candidate) => candidate.id === typeId)!.name;
+    await within(type).findByRole('option', { name });
+    await user.selectOptions(type, typeId);
+    if (colour) await user.selectOptions(dialog.getByLabelText(en.aggregate.colourLabel), colour);
+    await toTypeStep(user, dialog);
+    return dialog;
+  }
+
+  function expectDetails(dialog: Dialog, unit: string, decimals: number, direction: string) {
+    expect(dialog.getByText(en.aggregate.prefilled)).toBeInTheDocument();
+    expect(dialog.getByLabelText(en.metrics.unitLabel)).toHaveValue(unit);
+    expect(dialog.getByLabelText(en.metrics.decimalsLabel)).toHaveValue(decimals);
+    expect(dialog.getByLabelText(en.metrics.directionLabel)).toHaveValue(direction);
+  }
+
+  /** The catalogue read again, as on coming back to the tab. */
+  async function rereadTypes(next: MetricType[]) {
+    types = next;
+    const reads = () =>
+      fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/metric-types')).length;
+    const before = reads();
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    await act(async () => {});
+    focusManager.setFocused(undefined);
+  }
+
+  it('A mean over all projects takes the type', async () => {
+    const user = userEvent.setup();
+    const dialog = await aggregate(user, 'mean', 'type-availability');
+
+    expect(dialog.getByRole('radio', { name: 'Availability' })).toBeChecked();
+    await next(user, dialog);
+    await user.click(dialog.getByRole('button', { name: en.metrics.add }));
+    expect(lastBody()).toEqual({
+      metric_type_id: 'type-availability',
+      name: 'Availability',
+      group_id: null,
+      owner_employee_id: null,
+      hidden: false,
+      derivation: {
+        kind: 'mean',
+        aggregate: { scope: 'projects', metric_type_id: 'type-availability' },
+      },
+    });
+  });
+
+  it('A sum over all projects takes the definition', async () => {
+    types = [...TYPES, BUGS];
+    const user = userEvent.setup();
+    const dialog = await aggregate(user, 'sum', BUGS.id);
+
+    expect(dialog.getByRole('radio', { name: create.noType })).toBeChecked();
+    await next(user, dialog);
+    expectDetails(dialog, 'pcs', 0, 'lower_is_better');
+  });
+
+  it('A percentage of red', async () => {
+    types = WITH_RAG;
+    const user = userEvent.setup();
+    const dialog = await aggregate(user, 'colour_percentage', RAG_TYPE.id, 'red');
+
+    expect(dialog.getByRole('radio', { name: create.noType })).toBeChecked();
+    await next(user, dialog);
+    expectDetails(dialog, '%', 0, 'lower_is_better');
+  });
+
+  it('A count of amber asks for a direction', async () => {
+    types = WITH_RAG;
+    const user = userEvent.setup();
+    const dialog = await aggregate(user, 'colour_count', RAG_TYPE.id, 'amber');
+
+    await next(user, dialog);
+    expectDetails(dialog, '', 0, '');
+    await user.type(dialog.getByLabelText(en.metrics.nameLabel), 'Amber projects');
+    await user.click(dialog.getByRole('button', { name: en.metrics.add }));
+    expect(dialog.getByRole('alert')).toHaveTextContent(create.directionRequired);
+    expect(writes()).toEqual([]);
+
+    await user.selectOptions(dialog.getByLabelText(en.metrics.directionLabel), 'lower_is_better');
+    await user.click(dialog.getByRole('button', { name: en.metrics.add }));
+    expect(lastBody()).toMatchObject({
+      unit: '',
+      decimals: 0,
+      direction: 'lower_is_better',
+      derivation: {
+        kind: 'colour_count',
+        aggregate: { scope: 'projects', metric_type_id: RAG_TYPE.id, colour: 'amber' },
+      },
+    });
+  });
+
+  it('holds back an aggregate without its type on the source step', async () => {
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+    await user.click(dialog.getByRole('radio', { name: create.source_derivation }));
+    await user.selectOptions(dialog.getByLabelText(en.metrics.derivationKindLabel), 'sum');
+    await user.click(dialog.getByRole('radio', { name: en.aggregate.scope_projects }));
+    await next(user, dialog);
+
+    // The one message: no source is asked for as well.
+    expect(dialog.getByRole('alert')).toHaveTextContent(en.aggregate.typeRequired);
+    expect(dialog.getByText(stepText(1, create.step_source))).toBeInTheDocument();
+  });
+
+  it.each([
+    ['sum', 'retired', 'metric_type.retired', 'Availability (retired)'],
+    ['sum', 'deleted', 'metric_type.not_found', en.errors['metric_type.not_found']],
+    ['mean', 'retired', 'metric_type.retired', 'Availability (retired)'],
+    ['mean', 'deleted', 'metric_type.not_found', en.errors['metric_type.not_found']],
+  ] as const)(
+    'a %s over a type that is %s meanwhile is refused on the source step, not dropped',
+    async (kind, fate, code, option) => {
+      const field = 'derivation.aggregate.metric_type_id';
+      answer = () => errorResponse(409, field, code);
+      const user = userEvent.setup();
+      const dialog = await aggregate(user, kind, 'type-availability');
+      await next(user, dialog);
+      await user.type(dialog.getByLabelText(en.metrics.nameLabel), ' overall');
+      await rereadTypes(
+        fate === 'deleted'
+          ? TYPES.filter((type) => type.id !== 'type-availability')
+          : TYPES.map((type) => ({ ...type, retired: true })),
+      );
+
+      await user.click(dialog.getByRole('button', { name: en.metrics.add }));
+
+      expect(lastBody()).toMatchObject({
+        derivation: { kind, aggregate: { metric_type_id: 'type-availability' } },
+      });
+      expect(await dialog.findByRole('alert')).toHaveTextContent(en.errors[code]);
+      expect(dialog.getByText(stepText(1, create.step_source))).toBeInTheDocument();
+      const type = dialog.getByLabelText(en.metrics.typeLabel);
+      expect(type).toHaveAttribute('aria-invalid', 'true');
+      expect(type).toHaveDisplayValue(option);
+    },
+  );
+});

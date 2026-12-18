@@ -3,6 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.integration.aggregates_api import aggregate_metric
 from tests.integration.meetings_api import error_of, open_meeting
 from tests.integration.metric_types_api import (
     add_linked_metric,
@@ -96,3 +97,20 @@ def test_deleting_a_linked_type_is_refused(client: TestClient) -> None:
     assert error_of(response) == (None, "metric_type.in_use")
     assert catalogue(client) == before
     assert type_thresholds_of(client, metric_type["id"]) == [version]
+
+
+@pytest.mark.parametrize("retired", [False, True])
+def test_deleting_a_type_an_aggregate_names_is_refused(client: TestClient, retired: bool) -> None:
+    """Scenario: Deleting a type an aggregate names is refused. Even a metric retired since."""
+    metric_type = add_type(client, "Availability")
+    team = register(client)
+    metric = aggregate_metric(client, team["id"], "sum", metric_type["id"])
+    if retired:
+        client.patch(f"/teams/{team['id']}/metrics/{metric['id']}", json={"retired": True})
+    before = catalogue(client)
+
+    response = client.delete(f"/metric-types/{metric_type['id']}")
+
+    assert response.status_code == 409
+    assert error_of(response) == (None, "metric_type.in_use")
+    assert catalogue(client) == before
