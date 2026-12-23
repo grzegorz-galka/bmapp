@@ -595,3 +595,12 @@ The system SHALL close the Configuration group and the account control's menu wh
 
 - **WHEN** the account control's menu is opened on the board while the page is scrolled down
 - **THEN** the email and the sign-out button are visible and not covered by any part of the page
+
+### Requirement: A meeting's figures leave inherited metrics out
+
+Wherever the dashboard reports how many active metrics have a value at a meeting, of how many, it SHALL count the board's own metrics only, as the board's completeness does.
+
+#### Scenario: An inherited metric on a dashboard row
+
+- **WHEN** Zarząd's board has 14 metrics of its own, 12 with a value at a meeting, and 3 inherited metrics
+- **THEN** that meeting's row on the dashboard reads that 12 of 14 are recorded

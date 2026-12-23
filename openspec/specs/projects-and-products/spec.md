@@ -145,7 +145,7 @@ The system SHALL return with a project whether it is past its end date: active, 
 
 ### Requirement: Delete a project or a product
 
-The system SHALL allow a project or a product to be deleted, with its metrics and their threshold versions, only while no value is recorded for any of its metrics. Otherwise it SHALL be rejected with `project.has_values` or `product.has_values` and HTTP 409. While one of its metrics is the source of a derivation, deleting SHALL be rejected with `metric.derivation_source` and HTTP 409.
+The system SHALL allow a project or a product to be deleted, with its metrics and their threshold versions, only while no value is recorded for any of its metrics. Otherwise it SHALL be rejected with `project.has_values` or `product.has_values` and HTTP 409. While one of its metrics is the source of a derivation, deleting SHALL be rejected with `metric.derivation_source` and HTTP 409. While another board inherits one of its metrics, deleting SHALL be rejected with `metric.inherited_elsewhere` and HTTP 409.
 
 #### Scenario: A project without values is deleted
 
@@ -167,6 +167,11 @@ The system SHALL allow a project or a product to be deleted, with its metrics an
 - **WHEN** a project with no values is deleted while one of its metrics is a source of another team's derived metric
 - **THEN** it is rejected with `metric.derivation_source` and HTTP 409
 
+#### Scenario: Deleting a project whose metric is inherited is refused
+
+- **WHEN** CKI-P's project "PRJ-042", with no values, is deleted while Zarząd inherits its metric "Budget consumed"
+- **THEN** it is rejected with `metric.inherited_elsewhere` and HTTP 409, and the project and its metrics are unchanged
+
 ### Requirement: List and read a team's projects and products
 
 The system SHALL return a team's projects, ordered by code, and its products, ordered by name, each with its properties, the manager's or owner's email and display name, its status and, for a project, whether it is past its end date. Inactive ones SHALL be included and marked. One project or product SHALL be readable by its identifier with the same content.
@@ -180,6 +185,11 @@ The system SHALL return a team's projects, ordered by code, and its products, or
 
 - **WHEN** a project is requested under a team that does not own it
 - **THEN** it is rejected with `project.not_found` and HTTP 404
+
+#### Scenario: An inherited project is not the team's own
+
+- **WHEN** Zarząd inherits the metric "Budget consumed" of CKI-P's project "PRJ-042", and Zarząd's projects are requested
+- **THEN** "PRJ-042" is not among them, and requesting it under Zarząd is rejected with `project.not_found`
 
 ### Requirement: A project's or product's metric
 
@@ -329,6 +339,11 @@ The interface SHALL offer, from the team list, a page listing the team's project
 - **WHEN** a team's board is displayed
 - **THEN** its header links to the team's meetings and metric settings and offers no link to its projects and products
 
+#### Scenario: A refused deletion of an inherited project's is explained
+
+- **WHEN** CKI-P's leader deletes a project one of whose metrics another board inherits
+- **THEN** the page says another board inherits one of its metrics and the project can be made inactive instead, and the project is still listed
+
 ### Requirement: A project's or product's page
 
 The interface SHALL show, for one project or product, its details, a link to the product's Jira board opening in a new tab, and its metrics, each with its latest recorded value and that value's status, a trend over the team's meetings, and whether it is shown on the board. Whoever may configure the board SHALL be offered to add a metric, record its threshold versions, show it on the board or hide it, retire it and delete it there. Adding a metric SHALL open the board's create dialog with the source fixed to that project or product, hidden on the board unless the user chooses to show it.
@@ -456,3 +471,22 @@ A project's or product's page SHALL show a RAG metric's latest recorded status i
 
 - **WHEN** a leader adds a metric on the page of "PRJ-042" and chooses the type "RAG Status"
 - **THEN** it is listed on that page with no value and not shown on the board, and no unit, direction or threshold was asked for
+
+### Requirement: Inherited projects and products are listed apart
+
+With a team's projects and products, the system SHALL return the projects and products whose metrics the team's board inherits, each once, with its owning team and its status, apart from the team's own. The projects and products page SHALL list them in a section of their own, each naming its owning team, with no control to change, deactivate or delete it.
+
+#### Scenario: An inherited project is returned apart
+
+- **WHEN** Zarząd inherits two metrics of CKI-P's project "PRJ-042", and its projects are requested
+- **THEN** "PRJ-042" is returned once among the inherited ones, with CKI-P as its owning team, and not among Zarząd's own
+
+#### Scenario: The page lists inherited projects apart
+
+- **WHEN** the leader of Zarząd opens its projects and products page
+- **THEN** "PRJ-042" is listed under "Inherited", reading "CKI-P", with no control to change or delete it
+
+#### Scenario: A project no longer inherited
+
+- **WHEN** Zarząd stops inheriting the last metric of "PRJ-042"
+- **THEN** "PRJ-042" is no longer returned among Zarząd's inherited projects
