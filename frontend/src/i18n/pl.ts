@@ -597,7 +597,7 @@ export const pl: Translations = {
     detachLabel: 'Odłącz od typu: {{name}}',
     detachHeading: 'Odłączyć „{{name}}” od typu?',
     detachBody:
-      'Wskaźnik przestanie podążać za typem wskaźnika „{{type}}”. Zachowa progi typu jako własne, a jego jednostkę, miejsca po przecinku i progi będzie się odtąd zmieniać na tej tablicy. Nie da się go ponownie połączyć z typem.',
+      'Wskaźnik przestanie podążać za typem wskaźnika „{{type}}”. Zachowa progi typu jako własne, a jego jednostkę, miejsca po przecinku i progi będzie się odtąd zmieniać na tej tablicy. Nie da się go ponownie połączyć z typem. Wskaźniki wyliczane ze wszystkich projektów lub produktów przestaną go uwzględniać.',
     detaching: 'Odłączanie…',
     groupsLabel: 'Grupy i ich wskaźniki',
     ungrouped: 'Bez grupy',
@@ -632,6 +632,8 @@ export const pl: Translations = {
     kind_sum: 'Suma',
     kind_weighted_mean: 'Średnia ważona',
     kind_delta: 'Zmiana od poprzedniego spotkania',
+    kind_colour_count: 'Liczba statusów w kolorze',
+    kind_colour_percentage: 'Odsetek statusów w kolorze',
     derivationHint:
       '„Wylicz” w widoku wyników oblicza liczbę z liczb źródeł z tego samego tygodnia. Zapisuje się ją potem jak wpisaną.',
     deltaHint: 'Zmiana od poprzedniego spotkania ma dokładnie jedno źródło.',
@@ -661,6 +663,40 @@ export const pl: Translations = {
     derived_weighted_mean_many: 'Średnia ważona z {{count}} wskaźników',
     derived_weighted_mean_other: 'Średnia ważona z {{count}} wskaźników',
     derived_delta: 'Zmiana od poprzedniego spotkania: {{source}}',
+  },
+  aggregate: {
+    scopeLegend: 'Wyliczany z',
+    scope_named: 'Wybrane wskaźniki',
+    scope_projects: 'Wszystkie aktywne projekty',
+    scope_products: 'Wszystkie aktywne produkty',
+    chooseType: 'Wybierz typ wskaźnika',
+    typeRequired: 'Wybierz typ wskaźnika.',
+    noTypes: 'Nie ma typu wskaźnika, którego można tu użyć.',
+    colourLabel: 'Kolor',
+    chooseColour: 'Wybierz kolor',
+    colourRequired: 'Wybierz kolor.',
+    hint: 'Obejmuje każdy wskaźnik tego typu, który w chwili wyliczania należy do aktywnego projektu lub produktu.',
+    reading: '{{kind}} · {{scope}} · {{type}}',
+    kindOfColour: '{{kind}}: {{colour}}',
+    found: 'Wskaźniki znalezione teraz',
+    foundNone: 'Nie ma jeszcze wskaźnika tego typu.',
+    without: 'Brak wskaźnika tego typu: {{names}}.',
+    prefilled: 'Uzupełnione na podstawie typu wskaźnika lub koloru. Zmień, jeśli się nie zgadzają.',
+    noteColour: '{{colour}}: {{n}} z {{total}}.',
+    statusMissing: '{{name}}: brak statusu w tym tygodniu.',
+    noSources_projects: 'Żaden aktywny projekt nie ma wskaźnika tego typu.',
+    noSources_products: 'Żaden aktywny produkt nie ma wskaźnika tego typu.',
+    staleStatuses: 'Statusy dają teraz {{value}}.',
+    staleNumbers: 'Wartości dają teraz {{value}}.',
+    sourceStatus: 'Status',
+    detailIntro_projects:
+      'Wyliczone ponownie dla spotkania {{date}} z projektów aktywnych dzisiaj. Nic nie jest zapisywane.',
+    detailIntro_products:
+      'Wyliczone ponownie dla spotkania {{date}} z produktów aktywnych dzisiaj. Nic nie jest zapisywane.',
+    detailChanged_projects:
+      'Wartości lub aktywne projekty zmieniły się od tego czasu: zapisano {{recorded}}, teraz dają {{derived}}.',
+    detailChanged_products:
+      'Wartości lub aktywne produkty zmieniły się od tego czasu: zapisano {{recorded}}, teraz dają {{derived}}.',
   },
   sourceIcon: {
     project: 'Projekt {{code}}',
@@ -969,8 +1005,14 @@ export const pl: Translations = {
       'Waga to liczba większa od 0, z najwyżej 6 miejscami po przecinku, i ma ją tylko średnia ważona.',
     'metric.derivation_source':
       'Inny wskaźnik tej tablicy jest wyliczany z tego. Najpierw zmień tamto wyliczenie.',
-    'derivation.source_missing': 'Jedno ze źródeł nie ma liczby w tym tygodniu.',
+    'derivation.source_missing': 'Jedno ze źródeł nie ma wartości w tym tygodniu.',
     'derivation.previous_missing': 'Źródło nie ma liczby na poprzednim spotkaniu zespołu.',
+    'derivation.no_sources': 'Nie znaleziono wskaźnika wybranego typu.',
+    'derivation_aggregate.with_sources':
+      'Wskaźnik wylicza się z wybranych wskaźników albo ze wszystkich projektów lub produktów, nie z obu naraz.',
+    'derivation_aggregate.kind': 'Z tych wskaźników nie można tego wyliczyć.',
+    'derivation_aggregate.colour_required': 'Wybierz kolor.',
+    'derivation_aggregate.colour_not_allowed': 'Kolor ma tylko liczba albo odsetek statusów.',
     'derivation.none': 'Ten wskaźnik nie jest wyliczany.',
     'metric_group_name.blank': 'Podaj nazwę grupy.',
     'metric_group_name.too_long': 'Nazwa grupy może mieć najwyżej 200 znaków.',
@@ -1019,7 +1061,7 @@ export const pl: Translations = {
     'metric_type.not_found': 'Ten typ wskaźnika już nie istnieje.',
     'metric_type.retired': 'Ten typ wskaźnika jest wycofany. Wybierz aktywny.',
     'metric_type.in_use':
-      'Z tym typem wskaźnika są połączone wskaźniki. Wycofaj go zamiast usuwać.',
+      'Z tym typem wskaźnika są połączone wskaźniki albo jest z niego wyliczany inny. Wycofaj go zamiast usuwać.',
     'metric.type_linked':
       'Ten wskaźnik podąża za swoim typem: jednostkę, miejsca po przecinku, kierunek i progi zmienia się w typie albo najpierw odłącz wskaźnik od typu.',
     'metric.not_type_linked': 'Ten wskaźnik nie jest połączony z typem wskaźnika.',

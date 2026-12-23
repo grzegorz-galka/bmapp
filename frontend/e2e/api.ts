@@ -50,6 +50,21 @@ export async function apiAs(request: APIRequestContext, email: string) {
         comment: null,
         reason,
       }),
+    /** A RAG metric's status; red and amber need the comment. */
+    recordRag: (
+      teamId: string,
+      meetingId: string,
+      metricId: string,
+      rag: 'red' | 'amber' | 'green',
+      comment?: string,
+    ) =>
+      call('put', `/teams/${teamId}/meetings/${meetingId}/values/${metricId}`, {
+        value: null,
+        manual_status: null,
+        rag,
+        comment: comment ?? null,
+      }),
+    metricTypes: () => call<{ id: string; name: string }[]>('get', '/metric-types'),
     /** An administrator's call: a metric type in the company-wide catalogue. */
     addMetricType: (metricType: Record<string, unknown>) =>
       call<{ id: string; name: string }>('post', '/metric-types', metricType),

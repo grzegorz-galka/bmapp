@@ -64,6 +64,12 @@ terms are fixed in the `add-i18n-en-pl` change's `design.md`.
   works out from source metrics in the same ISO week: `mean`, `sum`,
   `weighted_mean` or `delta`. Saved as an ordinary value (a snapshot), never
   computed when read.
+- **Aggregate** (*wskaźnik zbiorczy*) — a derived metric over **all active
+  projects or products** of the team instead of named sources: every metric of
+  one metric type, found by `aggregate_sources()` when read or derived. `sum` or
+  `mean` of numbers; `colour_count` or `colour_percentage` of one colour of RAG
+  statuses, where every metric counts, so it is a share of statuses, not of
+  projects. A closed meeting leaves out metrics added after it.
 - **Project** / **Product** — work a team follows, with a **project manager** /
   **product owner** named by email (naming gives no permission). Their metrics
   are the board's own, labelled "PRJ-042 · Budget consumed" by `metricLabel()`,

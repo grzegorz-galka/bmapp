@@ -166,9 +166,9 @@ def add_metric(
     )
     session.add(placement)
     _commit(session, name)
-    # Set by their columns only, so the project, product and type are read on
+    # Set by their columns only, so the project, product and types are read on
     # the way out.
-    session.expire(metric, ["project", "product", "metric_type"])
+    session.expire(metric, ["project", "product", "metric_type", "aggregate_metric_type"])
     logger.info("Metric %s of team %s added by %s", metric.id, team_id, actor_email)
     if metric_type is not None:
         logger.info(
@@ -309,7 +309,8 @@ def list_metrics(
 def with_threshold(
     session: Session, placement: BoardMetric, today: datetime.date
 ) -> MetricWithThreshold:
-    """A metric on a board with its threshold in force today."""
+    """A metric on a board with its threshold in force today, and its derivation loaded."""
+    load_derivations(session, [placement.metric])
     versions = versions_by_metric(session, [placement.metric_id])[placement.metric_id]
     return MetricWithThreshold(placement, threshold_in_force(versions, today))
 
@@ -348,7 +349,7 @@ def change_metric(
         _refuse_a_derivation_with_a_parent(metric.project_id, metric.product_id)
         if metric.value_domain is ValueDomain.RAG:
             raise DerivationRagMetricError()
-        check_derivation(session, team_id, metric_id, payload.derivation)
+        check_derivation(session, team_id, metric, payload.derivation)
     if changes.get("owner_employee_id") is not None:
         _require_member_owner(session, team_id, changes["owner_employee_id"])
     has_parent = metric.project_id is not None or metric.product_id is not None

@@ -14,7 +14,7 @@ import { useFormat } from '../../i18n/format';
 import { describeThreshold, describeValue, StatusBadge, ThresholdList } from '../metrics/display';
 import { useThresholds, useTrend } from '../metrics/useMetrics';
 import { Modal } from '../../components/Modal';
-import { notDerivedMessage, sameDecimal } from './derivationMessages';
+import { notDerivedMessage, sameDecimal, withoutMetricMessage } from './derivationMessages';
 import { plotted, RAG_LEVEL, StatusDot } from './Sparkline';
 import { useDerivation } from './useBoard';
 import controls from '../../styles/controls.module.css';
@@ -237,7 +237,8 @@ function ThresholdHistory({
 /**
  * Where a derived value comes from, collapsed until opened. Opening it derives
  * the number again - nothing is recorded - so it shows the sources as they are
- * now, and says so when they no longer give the number recorded.
+ * now, and says so when they no longer give the number recorded. An aggregate's
+ * are what is active today: which ones were active then is not recorded.
  */
 function SourcesSection({
   teamId,
@@ -254,6 +255,7 @@ function SourcesSection({
   const format = useFormat();
   // Once opened, the answer is kept: closing and reopening asks nothing again.
   const [opened, setOpened] = useState(false);
+  const scope = metric.derivation?.aggregate?.scope;
   const derivation = useDerivation(teamId, meeting.id, metric.id, opened);
 
   return (
@@ -265,7 +267,9 @@ function SourcesSection({
     >
       <summary className={styles.detailSourcesSummary}>{t('detail.sourcesHeading')}</summary>
       <p className={styles.muted}>
-        {t('detail.sourcesIntro', { date: format.meetingDate(meeting.date) })}
+        {t(scope ? `aggregate.detailIntro_${scope}` : 'detail.sourcesIntro', {
+          date: format.meetingDate(meeting.date),
+        })}
       </p>
       {!opened ? null : derivation.isPending ? (
         <p>{t('detail.sourcesLoading')}</p>
@@ -291,6 +295,9 @@ function SourcesTable({
   const format = useFormat();
   const weighted = derived.sources.some((source) => source.weight !== null);
   const delta = derived.kind === 'delta';
+  const { aggregate } = derived;
+  const rag = aggregate?.metric_type.value_domain === 'rag';
+  const gap = withoutMetricMessage(t, aggregate);
   // Every place the number has, never rounded to the metric's decimals: a
   // difference in the sixth place is still a difference.
   const exact = (value: string) =>
@@ -308,7 +315,7 @@ function SourcesTable({
               <th scope="col">{t('detail.sourceTeam')}</th>
               <th scope="col">{t('detail.sourceMetric')}</th>
               <th scope="col">{t('detail.sourceMeeting')}</th>
-              <th scope="col">{t('detail.sourceNumber')}</th>
+              <th scope="col">{t(rag ? 'aggregate.sourceStatus' : 'detail.sourceNumber')}</th>
               {weighted && <th scope="col">{t('detail.sourceWeight')}</th>}
               {delta && <th scope="col">{t('detail.sourcePrevious')}</th>}
             </tr>
@@ -317,9 +324,15 @@ function SourcesTable({
             {derived.sources.map((source) => (
               <tr key={`${source.team.id}/${source.metric.id}`}>
                 <td>{source.team.name}</td>
-                <th scope="row">{source.metric.name}</th>
+                <th scope="row">{aggregate ? metricLabel(source.metric) : source.metric.name}</th>
                 <td className={styles.gridDate}>{format.meetingDate(source.date)}</td>
-                <td className={styles.gridNumber}>{format.exactDecimal(source.value)}</td>
+                {rag ? (
+                  <td>{source.rag && <StatusBadge status={source.rag} />}</td>
+                ) : (
+                  <td className={styles.gridNumber}>
+                    {source.value === null ? '' : format.exactDecimal(source.value)}
+                  </td>
+                )}
                 {weighted && (
                   <td className={styles.gridNumber}>
                     {source.weight === null ? '' : format.exactDecimal(source.weight)}
@@ -340,12 +353,16 @@ function SourcesTable({
           </tbody>
         </table>
       </div>
+      {gap && <p className={styles.muted}>{gap}</p>}
       <p className={styles.detailDerived}>
         {t('detail.derivedValue', { value: exact(derived.value) })}
       </p>
       {recorded !== null && !sameDecimal(recorded, derived.value) && (
         <p className={styles.detailSourcesChanged}>
-          {t('detail.sourcesChanged', { recorded: exact(recorded), derived: exact(derived.value) })}
+          {t(aggregate ? `aggregate.detailChanged_${aggregate.scope}` : 'detail.sourcesChanged', {
+            recorded: exact(recorded),
+            derived: exact(derived.value),
+          })}
         </p>
       )}
     </>

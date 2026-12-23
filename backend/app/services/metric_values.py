@@ -9,7 +9,7 @@ import logging
 import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from sqlalchemy import ColumnElement, exists, func, or_, select, tuple_, union
@@ -20,6 +20,7 @@ from app.core.exceptions import (
     CorrectionReasonBlankError,
     DerivationIncompleteError,
     DerivationNoneError,
+    DerivationNoSourcesError,
     DerivationPreviousMissingError,
     DerivationSourceMissingError,
     DerivedValueOutOfRangeError,
@@ -28,10 +29,17 @@ from app.core.exceptions import (
     MetricRetiredError,
     MetricValueWrongDomainError,
 )
-from app.core.metric_enums import Colour, DerivationKind, Direction, Status, ValueDomain
+from app.core.metric_enums import (
+    COLOUR_KINDS,
+    Colour,
+    DerivationKind,
+    Direction,
+    Status,
+    ValueDomain,
+)
 from app.core.time import ORGANIZATION_TZ
-from app.models import BoardMetric as Placement
 from app.models import (
+    Aggregate,
     Meeting,
     Metric,
     MetricDerivationSource,
@@ -42,8 +50,10 @@ from app.models import (
     Team,
     TeamMember,
 )
+from app.models import BoardMetric as Placement
 from app.schemas.meeting import MeetingRead
 from app.schemas.metric import (
+    AggregateRead,
     BoardMetric,
     Completeness,
     CorrectionRead,
@@ -65,7 +75,13 @@ from app.schemas.metric import (
     TrendPoint,
     fits_a_stored_number,
 )
-from app.services.derivations import derive, load_derivations, meeting_read_at, previous_meeting
+from app.services.derivations import (
+    derive,
+    derive_colour,
+    load_derivations,
+    meeting_read_at,
+    previous_meeting,
+)
 from app.services.meetings import get_meeting
 from app.services.metric_status import bounds_of, status_of, threshold_in_force
 from app.services.metrics import (
@@ -345,15 +361,21 @@ class _Source:
 
 
 def derive_value(
-    session: Session, team_id: uuid.UUID, meeting_id: uuid.UUID, metric_id: uuid.UUID
+    session: Session,
+    team_id: uuid.UUID,
+    meeting_id: uuid.UUID,
+    metric_id: uuid.UUID,
+    today: datetime.date,
 ) -> DerivedValue:
     """The number a metric's derivation gives at a meeting, and what it was worked out from.
 
     Records nothing. Refused, with one entry per missing piece, when a source
-    has no number at the meeting it is read at - no meeting that week, none
-    recorded, or retired - or a delta's previous meeting has none. A fixed
-    number of statements however many sources: the metric, the meeting, the
-    sources, their teams' meetings up to the meeting's week, and the values.
+    has no value at the meeting it is read at - no meeting that week, none
+    recorded, or retired - or a delta's previous meeting has none. An
+    aggregate is refused too when it finds no source at all. A fixed number of
+    statements however many sources: the metric, the meeting, the sources,
+    their teams' meetings up to the meeting's week, and the values; for an
+    aggregate, also the team's projects and products and its meeting dates.
     """
     metric = get_board_metric(session, team_id, metric_id).metric
     kind = metric.derivation_kind
@@ -361,7 +383,11 @@ def derive_value(
         raise DerivationNoneError(metric_id)
     meeting = get_meeting(session, team_id, meeting_id)
     recorded = MeetingDate(meeting.id, meeting.date)
-    sources = _derivation_sources(session, metric_id)
+    aggregate: Aggregate | None = None
+    if metric.aggregate_scope is None:
+        sources = _derivation_sources(session, metric_id)
+    else:
+        sources, aggregate = _aggregate(session, metric)
     meetings = _meetings_up_to_the_week_of(
         session, {source.team.id for source in sources}, recorded.date
     )
@@ -373,19 +399,31 @@ def derive_value(
         at = meeting_read_at(recorded, source.team.id == team_id, team_meetings)
         prior = previous_meeting(at, team_meetings) if at and kind is DerivationKind.DELTA else None
         plan.append((source, at, prior))
-    numbers = _numbers(
-        session,
-        [(source.metric.id, m.id) for source, *read in plan for m in read if m is not None],
-    )
+    pairs = [(source.metric.id, m.id) for source, *read in plan for m in read if m is not None]
+    # One of the two is read: a kind computes with numbers or counts statuses.
+    numbers = _numbers(session, pairs) if kind not in COLOUR_KINDS else {}
+    statuses = _rag_statuses(session, pairs) if kind in COLOUR_KINDS else {}
+
+    if aggregate is not None:
+        if recorded.date not in editable_meetings(_dates(session, team_id), today):
+            # What a closed meeting did not record was no part of it, and no
+            # member may record it there now. Held to be missing, every new
+            # project - and every one inactive then and active again since,
+            # which keeps no history to tell - would leave it underivable.
+            recorded_there = numbers.keys() | statuses.keys()
+            plan = [entry for entry in plan if (entry[0].metric.id, meeting_id) in recorded_there]
+            aggregate = _without_later_gaps(aggregate, recorded.date)
+        if not plan:
+            raise DerivationNoSourcesError(metric_id)
 
     missing: list[DomainError] = []
     used: list[DerivedSource] = []
     for index, (source, at, prior) in enumerate(plan):
         number = numbers.get((source.metric.id, at.id)) if at and not source.retired else None
-        if number is None:
-            missing.append(
-                DerivationSourceMissingError(index, source.team.name, source.metric.name)
-            )
+        rag = statuses.get((source.metric.id, at.id)) if at and not source.retired else None
+        if number is None and rag is None:
+            key = index if aggregate is None else source.metric.id
+            missing.append(DerivationSourceMissingError(key, source.team.name, source.metric.name))
         previous: DerivedReading | None = None
         if kind is DerivationKind.DELTA and at is not None and not source.retired:
             earlier = numbers.get((source.metric.id, prior.id)) if prior else None
@@ -393,7 +431,7 @@ def derive_value(
                 missing.append(DerivationPreviousMissingError(source.team.name, source.metric.name))
             else:
                 previous = DerivedReading(meeting_id=prior.id, date=prior.date, value=earlier)
-        if at is not None and number is not None:
+        if at is not None and (number is not None or rag is not None):
             used.append(
                 DerivedSource(
                     team=source.team,
@@ -401,21 +439,64 @@ def derive_value(
                     meeting_id=at.id,
                     date=at.date,
                     value=number,
+                    rag=rag,
                     previous=previous,
                     weight=source.weight,
                 )
             )
     if missing:
         raise DerivationIncompleteError(missing)
-    value = derive(
-        kind,
-        [entry.value for entry in used],
-        used[0].previous.value if used[0].previous else None,
-        [entry.weight for entry in used if entry.weight is not None],
-    )
+    if kind in COLOUR_KINDS:
+        assert metric.aggregate_colour is not None  # set with the kind
+        value = derive_colour(
+            kind, [entry.rag for entry in used if entry.rag is not None], metric.aggregate_colour
+        )
+    else:
+        value = derive(
+            kind,
+            [entry.value for entry in used if entry.value is not None],
+            used[0].previous.value if used[0].previous else None,
+            [entry.weight for entry in used if entry.weight is not None],
+        )
     if not fits_a_stored_number(value):
         raise DerivedValueOutOfRangeError()
-    return DerivedValue(value=value, kind=kind, sources=used)
+    return DerivedValue(
+        value=value,
+        kind=kind,
+        sources=used,
+        aggregate=AggregateRead.model_validate(aggregate) if aggregate else None,
+    )
+
+
+def _on_the_organizations_clock(instant: datetime.datetime) -> datetime.date:
+    return instant.astimezone(ORGANIZATION_TZ).date()
+
+
+def _aggregate(session: Session, metric: Metric) -> tuple[list[_Source], Aggregate]:
+    """The sources an aggregate finds now, each active, and what it covers with its gaps."""
+    load_derivations(session, [metric])
+    derivation = metric.derivation
+    assert derivation is not None and derivation.aggregate is not None  # the caller saw a scope
+    return [
+        _Source(
+            team=NamedRead.model_validate(source.team),
+            metric=named_metric(source.metric),
+            retired=False,
+            weight=None,
+        )
+        for source in derivation.sources
+    ], derivation.aggregate
+
+
+def _without_later_gaps(aggregate: Aggregate, date: datetime.date) -> Aggregate:
+    """An aggregate without the gaps left by projects and products added after a date."""
+    gaps = []
+    for gap in aggregate.without_metric:
+        parent = gap.project or gap.product
+        assert parent is not None  # a gap is one of the two
+        if _on_the_organizations_clock(parent.created_at) <= date:
+            gaps.append(gap)
+    return replace(aggregate, without_metric=gaps)
 
 
 def _derivation_sources(session: Session, metric_id: uuid.UUID) -> list[_Source]:
@@ -491,6 +572,21 @@ def _numbers(
     }
 
 
+def _rag_statuses(
+    session: Session, pairs: Sequence[tuple[uuid.UUID, uuid.UUID]]
+) -> dict[tuple[uuid.UUID, uuid.UUID], Colour]:
+    """The RAG statuses recorded for these pairs, as `_numbers` reads numbers. One statement."""
+    if not pairs:
+        return {}
+    rows = session.execute(
+        select(MetricValue.metric_id, MetricValue.meeting_id, MetricValue.rag).where(
+            tuple_(MetricValue.metric_id, MetricValue.meeting_id).in_(pairs),
+            MetricValue.rag.is_not(None),
+        )
+    ).tuples()
+    return {(metric_id, meeting_id): rag for metric_id, meeting_id, rag in rows if rag is not None}
+
+
 def owing_by_meeting(session: Session, meeting_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, int]:
     """How many people owe data for each of these meetings. One statement.
 
@@ -545,6 +641,7 @@ def build_trend(session: Session, team_id: uuid.UUID, metric_id: uuid.UUID) -> M
     """
     placement = get_board_metric(session, team_id, metric_id)
     metric = placement.metric
+    load_derivations(session, [metric])
     meetings = team_meeting_dates(session, team_id)
     versions = versions_by_metric(session, [metric_id])[metric_id]
     values = _values(session, [metric_id], [m.id for m in meetings])

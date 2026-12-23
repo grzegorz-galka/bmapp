@@ -22,10 +22,16 @@ import type {
 } from '../../api/metrics';
 import { sameDecimal } from './derivationMessages';
 import {
+  aggregateAnswer,
+  aggregateMetric,
+  aggregateOf,
   definition,
   errorResponse,
+  foundIn,
   jsonResponse,
   LEADER_NAME,
+  productParent,
+  projectParent,
   ragDefinition,
   serveBoard,
   TEAM_ID,
@@ -290,6 +296,7 @@ describe('the metric detail lists a derived value’s sources', () => {
           metric: { id: `metric-${unit}`, name: `OTIF E: ${unit}`, project: null, product: null },
           weight: null,
         })),
+        aggregate: null,
       },
     });
   }
@@ -304,9 +311,11 @@ describe('the metric detail lists a derived value’s sources', () => {
         meeting_id: SHOWN.id,
         date: SHOWN.date,
         value: NUMBERS[index]!,
+        rag: null,
         previous: null,
         weight: null,
       })),
+      aggregate: null,
       ...overrides,
     };
   }
@@ -513,6 +522,122 @@ describe('the metric detail lists a derived value’s sources', () => {
     expect(within(dialog).queryByText(en.detail.sourcesHeading)).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('group')).not.toBeInTheDocument();
     expect(deriveUrls()).toEqual([]);
+  });
+});
+
+/*
+ * "The metric detail lists an aggregate's sources", from specs/derived-metrics:
+ * what is active today, named by its project or product.
+ */
+describe('the metric detail lists an aggregate’s sources', () => {
+  const SHOWN = { id: 'm-2026-10-07', date: '2026-10-07' };
+
+  async function openAggregate(
+    metric: MetricDefinition,
+    recorded: string | null,
+    language: Language = 'en',
+  ) {
+    await renderWithLanguage(
+      <MetricDetail
+        teamId={TEAM_ID}
+        metric={metric}
+        onClose={() => {}}
+        meeting={SHOWN}
+        recorded={recorded}
+      />,
+      language,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'At risk' });
+    const { sourcesHeading } = (language === 'pl' ? pl : en).detail;
+    await userEvent.setup().click(within(dialog).getByText(sourcesHeading));
+    const table = await within(dialog).findByRole('table', { name: /^(The sources|Źródła)/ });
+    const rows = within(table)
+      .getAllByRole('row')
+      .map((row) => Array.from(row.children).map((cell) => cell.textContent));
+    return { dialog, table, rows };
+  }
+
+  it('RAG statuses are listed in words', async () => {
+    const answer = aggregateAnswer(
+      '1',
+      foundIn('red', 'amber', 'green'),
+      { aggregate: aggregateOf({ without_metric: [projectParent('PRJ-050')] }) },
+      SHOWN.date,
+    );
+    fixtures.derive = () => jsonResponse(answer);
+
+    const { dialog, table, rows } = await openAggregate(aggregateMetric(answer), '1.000000', 'pl');
+
+    expect(rows.map((row) => [row[1], row[3]])).toEqual([
+      [pl.detail.sourceMetric, 'Status'],
+      ['PRJ-041 · Health', 'Czerwony'],
+      ['PRJ-042 · Health', 'Żółty'],
+      ['PRJ-043 · Health', 'Zielony'],
+    ]);
+    // In the status colours, as everywhere a status is shown.
+    expect(within(table).getByText('Czerwony')).toHaveAttribute('data-status', 'red');
+    expect(within(dialog).getByText('Wyliczono: 1')).toBeInTheDocument();
+    expect(within(dialog).getByText(/z projektów aktywnych dzisiaj/)).toBeInTheDocument();
+    expect(within(dialog).getByText('Brak wskaźnika tego typu: PRJ-050.')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/zmieniły się/)).not.toBeInTheDocument();
+  });
+
+  it('A project added since', async () => {
+    // The board finds PRJ-043 today; the answer for the closed meeting leaves it out.
+    const today = aggregateAnswer('2', foundIn('red', 'green', 'red'));
+    fixtures.derive = () =>
+      jsonResponse(aggregateAnswer('1', foundIn('red', 'green'), {}, SHOWN.date));
+
+    const { dialog, rows } = await openAggregate(aggregateMetric(today), '1.000000');
+
+    expect(rows.slice(1).map((row) => row[1])).toEqual(['PRJ-041 · Health', 'PRJ-042 · Health']);
+    expect(within(dialog).getByText('Derived: 1')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/PRJ-043/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/have changed/)).not.toBeInTheDocument();
+  });
+
+  it('A project closed since', async () => {
+    const answer = aggregateAnswer('1', foundIn('red', 'green'), {}, SHOWN.date);
+    fixtures.derive = () => jsonResponse(answer);
+
+    const { dialog } = await openAggregate(aggregateMetric(answer), '2.000000');
+
+    expect(within(dialog).getByText('Derived: 1')).toBeInTheDocument();
+    expect(within(dialog).getByText(/have changed/)).toHaveTextContent(
+      'The values or the active projects have changed since: 2 was recorded, they now give 1.',
+    );
+    expect(writesOf(fetchMock)).toEqual([]);
+  });
+
+  it('lists the numbers of products', async () => {
+    const answer = aggregateAnswer(
+      '30.5',
+      [
+        { parent: productParent('Portal'), value: '10' },
+        { parent: productParent('Wallet'), value: '20.5' },
+      ],
+      {
+        kind: 'sum',
+        aggregate: aggregateOf({
+          scope: 'products',
+          metric_type: { id: 'type-cost', name: 'Cost', value_domain: 'number' },
+          colour: null,
+        }),
+      },
+      SHOWN.date,
+    );
+    fixtures.derive = () => jsonResponse(answer);
+
+    const { dialog, rows } = await openAggregate(aggregateMetric(answer), '30.000000');
+
+    expect(rows.map((row) => [row[1], row[3]])).toEqual([
+      ['Metric', 'Number'],
+      ['Portal · Health', '10'],
+      ['Wallet · Health', '20.5'],
+    ]);
+    expect(within(dialog).getByText(/from the products active today/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/the active products have changed since/)).toBeInTheDocument();
   });
 });
 

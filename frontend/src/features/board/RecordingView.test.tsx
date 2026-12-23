@@ -4,7 +4,7 @@
  * header, and an administrator's correction.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
 import { BoardPage } from './BoardPage';
@@ -18,14 +18,20 @@ import { pl } from '../../i18n/pl';
 import type { Language } from '../../i18n/languages';
 import {
   ADMIN,
+  aggregateAnswer,
+  aggregateMetric,
+  aggregateOf,
   board,
   definition,
   errorResponse,
+  foundIn,
   jsonResponse,
   MEETINGS,
   MEMBER,
   MEMBER_NAME,
   MONDAY,
+  productParent,
+  projectParent,
   RAG_TYPE,
   ragDefinition,
   ragTile,
@@ -921,6 +927,7 @@ describe('derive in the recording view', () => {
         metric: { id: `metric-${unit}`, name: `OTIF E: ${unit}`, project: null, product: null },
         weight: null,
       })),
+      aggregate: null,
     };
   }
 
@@ -934,9 +941,11 @@ describe('derive in the recording view', () => {
         meeting_id: 'm-2026-10-14',
         date: '2026-10-14',
         value: NUMBERS[index]!,
+        rag: null,
         previous: null,
         weight: null,
       })),
+      aggregate: null,
     };
   }
 
@@ -995,7 +1004,7 @@ describe('derive in the recording view', () => {
       weight: WEIGHTS[index]!,
     }));
     fixtures.boards['m-2026-10-14'] = board('2026-10-14', {
-      metrics: [otif({ kind: 'weighted_mean', sources })],
+      metrics: [otif({ kind: 'weighted_mean', sources, aggregate: null })],
     });
     fixtures.derive = () =>
       jsonResponse({
@@ -1006,8 +1015,10 @@ describe('derive in the recording view', () => {
           meeting_id: 'm-2026-10-14',
           date: '2026-10-14',
           value: NUMBERS[index]!,
+          rag: null,
           previous: null,
         })),
+        aggregate: null,
       } satisfies DerivedValue);
     const user = await openRecording('pl', { email: MEMBER }, 'm-2026-10-14', pl.board.record);
 
@@ -1072,6 +1083,7 @@ describe('derive in the recording view', () => {
               weight: null,
             },
           ],
+          aggregate: null,
         }),
       ],
     });
@@ -1116,6 +1128,7 @@ describe('derive in the recording view', () => {
               weight: null,
             },
           ],
+          aggregate: null,
         }),
       ],
     });
@@ -1130,10 +1143,12 @@ describe('derive in the recording view', () => {
             meeting_id: 'm-2026-10-14',
             date: '2026-10-14',
             value: '391',
+            rag: null,
             previous: { meeting_id: 'm-2026-09-30', date: '2026-09-30', value: '395' },
             weight: null,
           },
         ],
+        aggregate: null,
       } satisfies DerivedValue);
     const user = await openRecording();
 
@@ -1246,5 +1261,405 @@ describe('derive in the recording view', () => {
         reason: 'Units corrected',
       },
     });
+  });
+});
+
+/** The requests to derive a number, by the metric asked for. */
+function derivedMetrics(): string[] {
+  return (fetchMock.mock.calls as [string][])
+    .map(([url]) => /\/metrics\/([^/]+)\/derivation$/.exec(url)?.[1])
+    .filter((id) => id !== undefined);
+}
+
+/** The message line under a metric's row, or nothing when the row has none. */
+function messageLine(metric: string): HTMLElement | null {
+  const row = screen.getByRole('textbox', { name: `Value: ${metric}` }).closest('tr')!;
+  const next = row.nextElementSibling as HTMLElement | null;
+  return next?.className === styles.messageRow ? next : null;
+}
+
+const NUMBER_TYPE = { id: 'type-budget', name: 'Budget consumed', value_domain: 'number' } as const;
+const GAP = { without_metric: [projectParent('PRJ-050')] };
+
+/** "At risk" on the board, with the number recorded for it. */
+function atRisk(answer: DerivedValue, value: string | null, metric?: Partial<MetricDefinition>) {
+  return tile({
+    metric: aggregateMetric(answer, metric),
+    threshold: null,
+    value,
+    status: value === null ? 'no_data' : 'no_threshold',
+  });
+}
+
+/*
+ * "Derive an aggregate in the recording view", from specs/derived-metrics: the
+ * metrics found for the team's active projects or products, rather than named.
+ */
+describe('derive an aggregate in the recording view', () => {
+  /** Opens the recording view on an aggregate with no number yet, and derives it. */
+  async function deriveOn(answer: DerivedValue, response: () => Response) {
+    fixtures.boards['m-2026-10-14'] = board('2026-10-14', { metrics: [atRisk(answer, null)] });
+    fixtures.derive = response;
+    const user = await openRecording();
+    await user.click(screen.getByRole('button', { name: 'Derive: At risk' }));
+  }
+  const field = () => screen.getByRole('textbox', { name: 'Value: At risk' });
+
+  it('A count names what it counted', async () => {
+    const answer = aggregateAnswer('2', foundIn('red', 'green', 'red', 'amber', 'green'));
+    await deriveOn(answer, () => jsonResponse(answer));
+
+    expect(await screen.findByText('Red: 2 of 5.')).toBeInTheDocument();
+    expect(messageLine('At risk')).toHaveTextContent(/^Red: 2 of 5\.$/);
+    expect(field()).toHaveValue('2');
+    expect(lastWrite()).toEqual({
+      url: `/api/teams/${TEAM_ID}/meetings/m-2026-10-14/values/metric-at-risk`,
+      body: { value: '2', manual_status: null, comment: null },
+    });
+    expect(await screen.findByText(en.recording.saved)).toBeInTheDocument();
+  });
+
+  it('A percentage names what it counted', async () => {
+    const answer = aggregateAnswer('25', foundIn('green', 'red', 'amber', 'green'), {
+      kind: 'colour_percentage',
+    });
+    await deriveOn(answer, () => jsonResponse(answer));
+
+    expect(await screen.findByText('Red: 1 of 4.')).toBeInTheDocument();
+    expect(field()).toHaveValue('25');
+  });
+
+  it('The note names the gap', async () => {
+    const answer = aggregateAnswer('2', foundIn('red', 'green', 'red', 'amber', 'green'), {
+      aggregate: aggregateOf(GAP),
+    });
+    await deriveOn(answer, () => jsonResponse(answer));
+
+    expect(await screen.findByText('Red: 2 of 5.')).toBeInTheDocument();
+    expect(messageLine('At risk')).toHaveTextContent('No metric of this type: PRJ-050.');
+  });
+
+  it('names the numbers of a sum, and the products without a metric', async () => {
+    const answer = aggregateAnswer(
+      '30.5',
+      [
+        { parent: productParent('Portal'), value: '10' },
+        { parent: productParent('Wallet'), value: '20.5' },
+      ],
+      {
+        kind: 'sum',
+        aggregate: aggregateOf({
+          scope: 'products',
+          metric_type: NUMBER_TYPE,
+          colour: null,
+          without_metric: [productParent('Archive'), productParent('Search')],
+        }),
+      },
+    );
+    await deriveOn(answer, () => jsonResponse(answer));
+
+    expect(await screen.findByText('Sum of 2: 10 · 20.5')).toBeInTheDocument();
+    expect(messageLine('At risk')).toHaveTextContent('No metric of this type: Archive, Search.');
+  });
+
+  it('A project without a status is named', async () => {
+    const answer = aggregateAnswer('0', [{ parent: projectParent('PRJ-050'), value: 'green' }]);
+    await deriveOn(answer, () =>
+      errorResponse(409, 'sources[metric-PRJ-050]', 'derivation.source_missing'),
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^PRJ-050 · Health has no status for that week\.$/,
+    );
+    expect(field()).toHaveValue('');
+    expect(writesOf(fetchMock)).toEqual([]);
+  });
+
+  it('a project without a number is named', async () => {
+    const answer = aggregateAnswer('3', foundIn('1', '2'), {
+      kind: 'sum',
+      aggregate: aggregateOf({ metric_type: NUMBER_TYPE, colour: null }),
+    });
+    await deriveOn(answer, () =>
+      errorResponse(409, 'sources[metric-PRJ-042]', 'derivation.source_missing'),
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'PRJ-042 · Health has no number for that week.',
+    );
+  });
+
+  it('a missing metric the page does not know reads as the code’s own text', async () => {
+    const answer = aggregateAnswer('1', foundIn('red', 'green'));
+    await deriveOn(answer, () =>
+      errorResponse(409, 'sources[metric-added-since]', 'derivation.source_missing'),
+    );
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      en.errors['derivation.source_missing'],
+    );
+  });
+
+  it('No metric is found', async () => {
+    await deriveOn(aggregateAnswer('0', []), () =>
+      errorResponse(409, null, 'derivation.no_sources'),
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No active project has a metric of this type.',
+    );
+    expect(field()).toHaveValue('');
+    expect(writesOf(fetchMock)).toEqual([]);
+  });
+});
+
+/*
+ * "The recording view points out a stale aggregate", from
+ * specs/derived-metrics: the recorded number compared with what the sources
+ * give now, for as long as the meeting can be edited.
+ */
+describe('the recording view points out a stale aggregate', () => {
+  const ONE_RED = aggregateAnswer('1', foundIn('red', 'green'));
+  const TWO_RED = aggregateAnswer('2', foundIn('red', 'red'));
+  const STALE = /now give/;
+
+  /** PRJ-042's health, which a member records on the same board. */
+  const health = (rag: 'green' | 'red') =>
+    ragTile({
+      metric: ragDefinition({
+        id: 'metric-PRJ-042',
+        hidden: true,
+        ...projectParent('PRJ-042'),
+      }),
+      rag,
+      status: rag,
+      comment: 'Budget at risk',
+    });
+
+  function serve(answer: DerivedValue, value: string | null, metric?: Partial<MetricDefinition>) {
+    fixtures.boards['m-2026-10-14'] = board('2026-10-14', {
+      metrics: [atRisk(answer, value, metric), health('green')],
+    });
+    fixtures.derive = () => jsonResponse(answer);
+  }
+
+  /** The server as it behaves: what is written is what the board then reads. */
+  function serveWrites() {
+    let recorded = '1.000000';
+    let red = false;
+    const refresh = () => {
+      const answer = red ? TWO_RED : ONE_RED;
+      serve(answer, recorded);
+      fixtures.boards['m-2026-10-14']!.metrics[1] = health(red ? 'red' : 'green');
+    };
+    refresh();
+    fixtures.write = (url, init) => {
+      const body = JSON.parse(String(init.body)) as { value: string; rag?: string };
+      if (url.endsWith('/metric-at-risk')) recorded = `${body.value}.000000`;
+      else red = body.rag === 'red';
+      refresh();
+      return jsonResponse({});
+    };
+  }
+
+  async function recordRed(user: UserEvent) {
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'RAG status: PRJ-042 · Health' }),
+      'red',
+    );
+    await user.tab();
+  }
+
+  /** Waits until a derivation asked for in the background has been answered and shown. */
+  async function settled(requests: number) {
+    await waitFor(() => expect(derivedMetrics()).toHaveLength(requests));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  }
+
+  it('A status changes after deriving', async () => {
+    serveWrites();
+    const user = await openRecording();
+    // Derived first, so its note is there to be replaced.
+    await user.click(screen.getByRole('button', { name: 'Derive: At risk' }));
+    expect(await screen.findByText('Red: 1 of 2.')).toBeInTheDocument();
+
+    await recordRed(user);
+
+    const note = await screen.findByText('The statuses now give 2.');
+    expect(messageLine('At risk')).toContainElement(note);
+    expect(note).not.toHaveAttribute('role');
+    // What "Derive" counted then would contradict it.
+    expect(screen.queryByText('Red: 1 of 2.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Derive: At risk' })).toBeEnabled();
+    expect(screen.getByRole('textbox', { name: 'Value: At risk' })).toHaveValue('1');
+    // 1 stays recorded: the only number sent for the row is the one derived first.
+    const sent = writesOf(fetchMock).filter(([url]) => url.endsWith('/metric-at-risk'));
+    expect(sent.map(([, init]) => JSON.parse(String(init.body)).value)).toEqual(['1']);
+  });
+
+  it('Deriving again clears it', async () => {
+    serveWrites();
+    const user = await openRecording();
+    await recordRed(user);
+    await screen.findByText('The statuses now give 2.');
+    // Held back, so that the row is seen before the board has read the number back.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const serveNow = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/board')) await held;
+      return serveNow(url, init) as Promise<Response>;
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Derive: At risk' }));
+
+    expect(await screen.findByText('Red: 2 of 2.')).toBeInTheDocument();
+    expect(screen.queryByText(STALE)).not.toBeInTheDocument();
+    expect(lastWrite().body).toEqual({
+      value: '2',
+      manual_status: null,
+      comment: null,
+    });
+
+    release();
+    expect(await screen.findByText(en.recording.saved)).toBeInTheDocument();
+    expect(screen.queryByText(STALE)).not.toBeInTheDocument();
+    expect(screen.getByText('Red: 2 of 2.')).toBeInTheDocument();
+  });
+
+  it('A difference too small to show', async () => {
+    const answer = aggregateAnswer('33.333333', foundIn('red', 'green', 'amber'), {
+      kind: 'colour_percentage',
+    });
+    serve(answer, '33.000000', { unit: '%' });
+    await openRecording();
+
+    await settled(1);
+    expect(messageLine('At risk')).toBeNull();
+  });
+
+  it('compares at the metric’s decimals, and shows the number as the board does', async () => {
+    const answer = aggregateAnswer('35.45', foundIn('10', '25.45'), {
+      kind: 'sum',
+      aggregate: aggregateOf({ metric_type: NUMBER_TYPE, colour: null }),
+    });
+    serve(answer, '35.400000', { unit: '%', decimals: 1 });
+    await openRecording('pl', { email: MEMBER }, 'm-2026-10-14', pl.board.record);
+
+    expect(await screen.findByText('Wartości dają teraz 35,5 %.')).toBeInTheDocument();
+  });
+
+  it('tells apart numbers a float could not', async () => {
+    const answer = aggregateAnswer('123456789012345.000002', foundIn('1', '2'), {
+      kind: 'sum',
+      aggregate: aggregateOf({ metric_type: NUMBER_TYPE, colour: null }),
+    });
+    serve(answer, '123456789012345.000001', { decimals: 6 });
+    await openRecording();
+
+    expect(
+      await screen.findByText('The numbers now give 123,456,789,012,345.000002.'),
+    ).toBeInTheDocument();
+  });
+
+  it('does not tell a rounded minus zero from zero', async () => {
+    const answer = aggregateAnswer('-0.2', foundIn('-1', '0.8'), {
+      kind: 'sum',
+      aggregate: aggregateOf({ metric_type: NUMBER_TYPE, colour: null }),
+    });
+    serve(answer, '0.000000');
+    await openRecording();
+
+    await settled(1);
+    expect(messageLine('At risk')).toBeNull();
+  });
+
+  it('Nothing to compare', async () => {
+    // No number recorded: not even asked for.
+    serve(TWO_RED, null);
+    const user = await openRecording();
+    await settled(0);
+    expect(messageLine('At risk')).toBeNull();
+    expect(derivedMetrics()).toEqual([]);
+
+    // Recorded, but a source has no value: refused, and only "Derive" says so.
+    await user.click(screen.getByRole('button', { name: en.board.showTiles }));
+    const value = '1.000000';
+    fixtures.boards['m-2026-10-21'] = board('2026-10-21', {
+      editable: true,
+      metrics: [atRisk(TWO_RED, value)],
+    });
+    fixtures.derive = () =>
+      errorResponse(409, 'sources[metric-PRJ-042]', 'derivation.source_missing');
+    await user.selectOptions(screen.getByLabelText(en.board.meetingSelectLabel), 'm-2026-10-21');
+    await user.click(await screen.findByRole('button', { name: en.board.record }));
+    await settled(1);
+    expect(messageLine('At risk')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Derive: At risk' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'PRJ-042 · Health has no status for that week.',
+    );
+  });
+
+  it('says nothing once a source that was there is gone', async () => {
+    serve(TWO_RED, '1.000000');
+    const user = await openRecording();
+    await screen.findByText('The statuses now give 2.');
+    fixtures.derive = () =>
+      errorResponse(409, 'sources[metric-PRJ-042]', 'derivation.source_missing');
+
+    await user.click(screen.getByRole('button', { name: 'Derive: At risk' }));
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText(STALE)).not.toBeInTheDocument();
+  });
+
+  it('says nothing once recording leaves a source without a value', async () => {
+    serve(TWO_RED, '1.000000');
+    const user = await openRecording();
+    await screen.findByText('The statuses now give 2.');
+    fixtures.derive = () =>
+      errorResponse(409, 'sources[metric-PRJ-042]', 'derivation.source_missing');
+
+    await recordRed(user);
+
+    await waitFor(() => expect(screen.queryByText(STALE)).not.toBeInTheDocument());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('Only while the meeting can be edited', async () => {
+    fixtures.boards['m-2026-09-30'] = board('2026-09-30', {
+      metrics: [atRisk(TWO_RED, '1.000000')],
+    });
+    fixtures.derive = () => jsonResponse(TWO_RED);
+    await openRecording('en', { email: MEMBER }, 'm-2026-09-30', en.board.list);
+
+    await settled(0);
+    expect(screen.queryByText(STALE)).not.toBeInTheDocument();
+    expect(derivedMetrics()).toEqual([]);
+  });
+
+  it('asks nothing in an administrator’s correction', async () => {
+    fixtures.boards['m-2026-09-30'] = board('2026-09-30', {
+      metrics: [atRisk(TWO_RED, '1.000000')],
+    });
+    fixtures.derive = () => jsonResponse(TWO_RED);
+    await openRecording('en', { email: ADMIN, isAdmin: true }, 'm-2026-09-30', en.board.correct);
+
+    await settled(0);
+    expect(screen.queryByText(STALE)).not.toBeInTheDocument();
+    expect(derivedMetrics()).toEqual([]);
+  });
+
+  it('a board without aggregates sends no further request', async () => {
+    const named = aggregateMetric({ ...ONE_RED, kind: 'mean', aggregate: null });
+    fixtures.boards['m-2026-10-14'] = board('2026-10-14', {
+      metrics: [tile(), tile({ metric: named, value: '7' })],
+    });
+    await openRecording();
+
+    await settled(0);
+    expect(derivedMetrics()).toEqual([]);
   });
 });

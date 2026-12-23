@@ -61,6 +61,6 @@ def get_derivation(
     """Work out the metric's number at this meeting from its sources. Records nothing.
 
     Open to anyone signed in, as every read is: it returns only numbers
-    already readable on the boards they come from.
+    and RAG statuses already readable on the boards they come from.
     """
-    return derive_value(session, team_id, meeting_id, metric_id)
+    return derive_value(session, team_id, meeting_id, metric_id, today())

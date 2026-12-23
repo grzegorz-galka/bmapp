@@ -105,16 +105,37 @@ export interface MetricLayout {
 /**
  * How a board's own metric is worked out from other metrics recorded in the
  * same ISO week: their mean, their sum, their mean weighted per source, or the
- * change of one since its team's previous meeting. Deriving fills the number
- * field; what is saved is an ordinary value.
+ * change of one since its team's previous meeting. The two colour kinds count
+ * the RAG statuses of one colour an aggregate finds, or give their percentage.
+ * Deriving fills the number field; what is saved is an ordinary value.
  */
-export type DerivationKind = 'mean' | 'sum' | 'weighted_mean' | 'delta';
+export type DerivationKind =
+  'mean' | 'sum' | 'weighted_mean' | 'delta' | 'colour_count' | 'colour_percentage';
 export const DERIVATION_KINDS: readonly DerivationKind[] = [
   'mean',
   'sum',
   'weighted_mean',
   'delta',
+  'colour_count',
+  'colour_percentage',
 ];
+
+/** A kind that reads RAG statuses, and so only ever works over an aggregate. */
+export function isColourKind(kind: DerivationKind | null): boolean {
+  return kind === 'colour_count' || kind === 'colour_percentage';
+}
+
+/** What an aggregate covers: the team's active projects, or its active products. */
+export type AggregateScope = 'projects' | 'products';
+export const AGGREGATE_SCOPES: readonly AggregateScope[] = ['projects', 'products'];
+
+/** In place of named sources: every metric of one type in the scope, found when deriving. */
+export interface AggregateWrite {
+  scope: AggregateScope;
+  metric_type_id: string;
+  /** Given exactly for a colour kind. */
+  colour?: Colour | null;
+}
 
 /** One source as sent: a metric on a named team's board. */
 export interface DerivationSourceWrite {
@@ -124,10 +145,14 @@ export interface DerivationSourceWrite {
   weight?: string | null;
 }
 
-/** A derivation as sent: `delta` takes exactly one source, the others one or more. */
+/**
+ * A derivation as sent: `delta` takes exactly one source, the others one or
+ * more, unless an aggregate takes the sources' place.
+ */
 export interface DerivationWrite {
   kind: DerivationKind;
-  sources: DerivationSourceWrite[];
+  sources?: DerivationSourceWrite[];
+  aggregate?: AggregateWrite | null;
 }
 
 /**
@@ -169,9 +194,20 @@ export interface DerivationSource {
   weight: string | null;
 }
 
+export interface Aggregate {
+  scope: AggregateScope;
+  metric_type: { id: string; name: string; value_domain: ValueDomain };
+  /** Set exactly for a colour kind. */
+  colour: Colour | null;
+  /** The active projects or products in the scope with no metric of the type. */
+  without_metric: MetricParent[];
+}
+
 export interface Derivation {
   kind: DerivationKind;
+  /** Named and ordered by hand, or for an aggregate the metrics it finds now. */
   sources: DerivationSource[];
+  aggregate: Aggregate | null;
 }
 
 export interface MetricDefinition extends MetricParent {
@@ -360,8 +396,13 @@ export interface DerivedReading {
   value: string;
 }
 
-/** A source as deriving read it: where, and the number found, and for a delta the one before. */
-export interface DerivedSource extends DerivedReading {
+/**
+ * A source as deriving read it: where, and the number found, and for a delta
+ * the one before. A RAG source has its status and no number.
+ */
+export interface DerivedSource extends Omit<DerivedReading, 'value'> {
+  value: string | null;
+  rag: Colour | null;
   team: { id: string; name: string };
   metric: NamedMetric;
   previous: DerivedReading | null;
@@ -374,6 +415,7 @@ export interface DerivedValue {
   value: string;
   kind: DerivationKind;
   sources: DerivedSource[];
+  aggregate: Aggregate | null;
 }
 
 export interface TrendPoint {
@@ -515,7 +557,9 @@ export function getBoard(teamId: string, meetingId: string): Promise<MeetingBoar
 
 /**
  * Work a derived metric's number out for a meeting. Refused with 409 and one
- * `derivation.source_missing` entry per missing source (`sources[i]`), or
+ * `derivation.source_missing` entry per missing source (`sources[i]`, or
+ * `sources[<metric id>]` for an aggregate), with `derivation.no_sources` when
+ * an aggregate finds none, or
  * `derivation.previous_missing` for a delta's previous meeting.
  */
 export function getDerivedValue(

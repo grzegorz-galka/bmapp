@@ -11,7 +11,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -163,9 +163,18 @@ def _refuse_the_other_domains_fields(
 
 
 def delete_metric_type(session: Session, metric_type_id: uuid.UUID, actor_email: str) -> None:
-    """Delete a type no metric is linked to, retired metrics included, with its versions."""
+    """Delete a type, with its versions, while no metric uses it, retired metrics included.
+
+    A metric uses it when linked to it, or as an aggregate over it.
+    """
     metric_type = get_metric_type(session, metric_type_id)
-    if session.scalar(select(exists().where(Metric.metric_type_id == metric_type_id))):
+    uses_it = exists().where(
+        or_(
+            Metric.metric_type_id == metric_type_id,
+            Metric.aggregate_metric_type_id == metric_type_id,
+        )
+    )
+    if session.scalar(select(uses_it)):
         raise MetricTypeInUseError(metric_type_id)
     session.delete(metric_type)
     session.commit()

@@ -55,8 +55,9 @@ export type Inherited = Pick<MetricType, 'unit' | 'decimals' | 'direction'> & {
  * The group and hiding are not here: a metric moves between groups on the
  * settings page's layout, and each row has its own hiding switch.
  *
- * `derivation` adds the derivation editor. A source still without its
- * metric stops the submit before anything is sent.
+ * `derivation` adds the derivation editor. A source still without its metric,
+ * or an aggregate without its type or colour, stops the submit before anything
+ * is sent.
  *
  * `inherited` replaces the unit, decimals and direction fields with what a
  * linked metric takes from its type; `meanings` replaces them with what a RAG
