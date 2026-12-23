@@ -265,6 +265,25 @@
   overflow-wrap: anywhere;
 }
 
+/* An inherited value's date, or "No data yet": its owning team's meeting. */
+.readAt {
+  display: block;
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+}
+
+/* A number that read inherited sources in the week before: words, in the amber of a caution. */
+.fallbackMark {
+  display: block;
+  color: var(--status-amber);
+  font-size: var(--fs-sm);
+}
+
+.fallbackList {
+  margin: var(--sp-1) 0 0;
+  padding-inline-start: var(--sp-4);
+}
+
 /* The recording list. */
 
 .recording {

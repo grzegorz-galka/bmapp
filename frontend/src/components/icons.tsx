@@ -410,3 +410,13 @@ export function CustomIcon(props: IconProps) {
     </Glyph>
   );
 }
+
+/** An inherited metric: an arrow coming into a frame, a number from another board. */
+export function InheritedIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M13 4h5.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5V13" />
+      <path d="M4 4l9 9M13 7.5V13H7.5" />
+    </Glyph>
+  );
+}

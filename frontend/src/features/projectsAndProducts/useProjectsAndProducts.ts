@@ -12,7 +12,9 @@ import {
   changeProject,
   createProject,
   deleteProject,
+  getInheritedParents,
   listProjects,
+  type InheritedParents,
   type Project,
   type ProjectChange,
   type ProjectCreate,
@@ -29,6 +31,18 @@ export function projectsQueryKey(teamId: string) {
 
 export function productsQueryKey(teamId: string) {
   return ['teams', teamId, 'products'] as const;
+}
+
+/** Other teams' projects and products whose metrics this team's board inherits. */
+export function inheritedParentsQueryKey(teamId: string) {
+  return ['teams', teamId, 'inherited-parents'] as const;
+}
+
+export function useInheritedParents(teamId: string) {
+  return useQuery<InheritedParents>({
+    queryKey: inheritedParentsQueryKey(teamId),
+    queryFn: () => getInheritedParents(teamId),
+  });
 }
 
 export function useProjects(teamId: string, enabled = true) {

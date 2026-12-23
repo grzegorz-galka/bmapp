@@ -27,9 +27,18 @@ from app.core.exceptions import (
     ProjectNotFoundError,
     TeamNotFoundError,
 )
-from app.models import Metric, MetricDerivationSource, MetricValue, Product, Project, Team
+from app.models import (
+    BoardMetric,
+    Metric,
+    MetricDerivationSource,
+    MetricValue,
+    Product,
+    Project,
+    Team,
+)
 from app.schemas.project import ProductChange, ProductCreate, ProjectChange, ProjectCreate
 from app.services.employees import get_or_create_employee
+from app.services.metrics import inherited_placement, refuse_deleting_an_inherited_metric
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +96,38 @@ def list_projects(session: Session, team_id: uuid.UUID) -> list[Project]:
         .order_by(func.lower(Project.code), Project.code)
     )
     return list(session.scalars(statement).unique())
+
+
+def list_inherited_parents(
+    session: Session, team_id: uuid.UUID
+) -> tuple[list[tuple[Project, Team]], list[tuple[Product, Team]]]:
+    """The projects and the products the team's board inherits a metric of, with their teams.
+
+    Each once, however many of its metrics are inherited, and whatever its
+    status or the metric's: an inactive one is returned, marked, as the
+    team's own are. Projects by code and products by name, then by team.
+    Two statements.
+    """
+    _require_team(session, team_id)
+    inherited = (
+        select(Metric.project_id, Metric.product_id)
+        .join(BoardMetric, BoardMetric.metric_id == Metric.id)
+        .where(BoardMetric.team_id == team_id, inherited_placement())
+        .subquery()
+    )
+    projects = session.execute(
+        select(Project, Team)
+        .join(Team, Team.id == Project.team_id)
+        .where(Project.id.in_(select(inherited.c.project_id)))
+        .order_by(func.lower(Project.code), func.lower(Team.name))
+    ).tuples()
+    products = session.execute(
+        select(Product, Team)
+        .join(Team, Team.id == Product.team_id)
+        .where(Product.id.in_(select(inherited.c.product_id)))
+        .order_by(func.lower(Product.name), func.lower(Team.name))
+    ).tuples()
+    return list(projects), list(products)
 
 
 def get_project(session: Session, team_id: uuid.UUID, project_id: uuid.UUID) -> Project:
@@ -154,7 +195,8 @@ def delete_project(
 ) -> None:
     """Delete a project with its metrics, while none of them has a recorded value.
 
-    Nor while one of them is a derivation's source. The database removes
+    Nor while one of them is a derivation's source, or another board
+    inherits one of them. The database removes
     the metrics, their placements and threshold versions with it; RESTRICT
     on the values and the sources is the backstop behind the refusals here.
     """
@@ -162,6 +204,7 @@ def delete_project(
     if _any_value(session, Metric.project_id == project.id):
         raise ProjectHasValuesError(project_id)
     _refuse_removing_a_source(session, Metric.project_id == project.id)
+    refuse_deleting_an_inherited_metric(session, Metric.project_id == project.id, project_id)
     session.delete(project)
     session.commit()
     logger.info("Project %s of team %s deleted by %s", project_id, team_id, actor_email)
@@ -246,11 +289,12 @@ def change_product(
 def delete_product(
     session: Session, team_id: uuid.UUID, product_id: uuid.UUID, actor_email: str
 ) -> None:
-    """Delete a product with its metrics, while none has a value or is a derivation's source."""
+    """Delete a product with its metrics, while none has a value, is a source or is inherited."""
     product = get_product(session, team_id, product_id)
     if _any_value(session, Metric.product_id == product.id):
         raise ProductHasValuesError(product_id)
     _refuse_removing_a_source(session, Metric.product_id == product.id)
+    refuse_deleting_an_inherited_metric(session, Metric.product_id == product.id, product_id)
     session.delete(product)
     session.commit()
     logger.info("Product %s of team %s deleted by %s", product_id, team_id, actor_email)

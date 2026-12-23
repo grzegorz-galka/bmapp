@@ -8,9 +8,11 @@ from app.api.meetings import router as meetings_router
 from app.api.metric_groups import router as metric_groups_router
 from app.api.metric_types import router as metric_types_router
 from app.api.metric_values import router as metric_values_router
+from app.api.metrics import inherited_router as inherited_metrics_router
 from app.api.metrics import router as metrics_router
 from app.api.problems import router as problems_router
 from app.api.products import router as products_router
+from app.api.projects import inherited_router as inherited_parents_router
 from app.api.projects import router as projects_router
 from app.api.pulse import router as pulse_router
 from app.api.tasks import router as tasks_router
@@ -21,6 +23,8 @@ __all__ = [
     "dashboard_router",
     "employees_router",
     "health_router",
+    "inherited_metrics_router",
+    "inherited_parents_router",
     "meetings_router",
     "metric_groups_router",
     "metric_types_router",

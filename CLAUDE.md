@@ -75,6 +75,11 @@ terms are fixed in the `add-i18n-en-pl` change's `design.md`.
   are the board's own, labelled "PRJ-042 · Budget consumed" by `metricLabel()`,
   added hidden, never derived, and **retired while the project or product is
   inactive**.
+- **Inherited metric** (*wskaźnik dziedziczony*) — another team's metric placed
+  on a board, read-only there; the **owning team** is `metrics.team_id`. It
+  shows the value of the owning team's meeting in the same ISO week, is never
+  owed, and may name a receiving-board member as a contact owner. An aggregate
+  counts it, falling back to the week before with a saved warning.
 - **Metric value** — one number for one metric at one meeting, with an optional
   comment and a **colour set by hand** (which needs the comment); for a RAG
   metric its RAG status, which is never "set by hand".
@@ -146,7 +151,12 @@ Single sources of truth; reuse them rather than re-deriving:
 
 - Whether a metric placement is active: `active_placement()` (SQL) and
   `BoardMetric.retired` (Python) in `app/services/metrics.py`. Both count an
-  inactive project or product.
+  inactive project or product, and an inherited placement takes its
+  retirement from the owning team's.
+- Whether a placement is inherited (its team is not the metric's):
+  `own_placement()` (SQL) and `BoardMetric.inherited` (Python). Every write to
+  a metric or its values goes through `get_own_metric`, which requires the
+  owning team's board.
 - Whether a metric has a value at a meeting: `has_value()` (SQL) and
   `MetricValue.recorded` (Python). A comment or a colour set by hand is none.
 - Who still owes data for a meeting: `owing_by_meeting`, used by both the board

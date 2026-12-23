@@ -65,8 +65,9 @@ export function changeProduct(
 
 /**
  * Delete a product with its metrics. Refused with `product.has_values` once
- * any of them has a value, and with `metric.derivation_source` while one is a
- * derivation's source: make it inactive instead.
+ * any of them has a value, with `metric.derivation_source` while one is a
+ * derivation's source, and with `metric.inherited_elsewhere` while another
+ * board inherits one: make it inactive instead.
  */
 export function deleteProduct(teamId: string, productId: string): Promise<void> {
   return request<void>(`${productsPath(teamId)}/${enc(productId)}`, { method: 'DELETE' });

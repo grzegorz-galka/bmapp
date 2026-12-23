@@ -57,11 +57,25 @@ export function notDerivedMessage(
   return [...new Set(messages)].join(' ');
 }
 
-/** The active projects or products an aggregate found no metric in, or nothing to say. */
-export function withoutMetricMessage(t: TFunction, aggregate: Aggregate | null): string | null {
+/**
+ * The active projects or products an aggregate found no metric in, or nothing
+ * to say. One of another team than `teamId`, the board's, is named with it.
+ */
+export function withoutMetricMessage(
+  t: TFunction,
+  aggregate: Aggregate | null,
+  teamId: string,
+): string | null {
   if (!aggregate || aggregate.without_metric.length === 0) return null;
   return t('aggregate.without', {
-    names: aggregate.without_metric.map(parentLabel).join(', '),
+    names: aggregate.without_metric
+      .map((gap) => {
+        const name = parentLabel(gap) ?? '';
+        return gap.team.id === teamId
+          ? name
+          : t('inherited.gapOfTeam', { name, team: gap.team.name });
+      })
+      .join(', '),
   });
 }
 

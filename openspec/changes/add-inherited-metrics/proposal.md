@@ -1,8 +1,7 @@
 # Proposal
 
-> Records the decisions made while exploring the feature. The design, specs and
-> tasks are written after `add-aggregate-metrics` is archived, because that change
-> modifies the same requirements. Implement this change last of three.
+> Third of three changes: `add-rag-metrics` and `add-aggregate-metrics` are built and
+> archived.
 
 ## Why
 
@@ -20,7 +19,9 @@ its own.
 - **An inherited metric is read-only.** Its value cannot be recorded, derived or
   corrected from the receiving board, whoever asks. Its name, unit, type, thresholds
   and derivation stay with the owning team. The receiving board sets only its group,
-  position and hiding.
+  position, hiding and owner.
+- **An owner on the receiving board is a contact only:** optional, one of the receiving
+  team's members, and never counted as owing data, since they cannot record it.
 - **An inherited metric of a project or product brings that project or product with
   it**, shown as inherited and labelled with its team. It is not editable from the
   receiving board.
@@ -42,6 +43,10 @@ its own.
   change when the missing value arrives; it has to be derived again.
 - **No chains:** a metric is inherited from the team that owns it, never from a
   board that inherited it.
+- **The receiving board can stop inheriting** a metric at any time; the metric and its
+  values stay with the owning team.
+- **A named derivation source is always on its owning team's board**, never on one
+  that only inherits it.
 - **The owning team cannot delete a metric another board inherits.** It may retire
   it, or make its project or product inactive, and the metric is then retired on
   every board.
@@ -63,6 +68,7 @@ its own.
 - `metric-values`: the board, trend and recording view show an inherited metric
   read-only with the owning team's values; completeness leaves it out.
 - `meeting-readiness`: an inherited metric is not owed.
+- `dashboard`: a meeting's figures count the board's own metrics only.
 - `projects-and-products`: deleting a project or product with an inherited metric;
   inherited ones on the team's list.
 - `authorization`: configuring a board includes inheriting, and gives no right over
@@ -77,13 +83,16 @@ its own.
   recording its values. Every such path (change, detach, threshold, derivation,
   delete, record, correct) has to require the owning team's board, with a test for
   each.
+- **API:** a new endpoint to inherit, the owning team on every metric read, and the
+  fallbacks on value writes and reads. New codes `metric.inherited`,
+  `metric.inherited_elsewhere`, `metric_inherit.*` and `metric_value.fallback_invalid`.
 - **Backend:** `services/metrics.py`, `metric_values.py`, `derivations.py`,
   `projects.py`, `dashboard.py` and `authz.py`.
 - **Frontend:** the create dialog, settings page, board, recording view, metric
   detail and the projects and products page.
 - **Depends on** `add-rag-metrics` and `add-aggregate-metrics`.
-- **For the design to settle:** which meeting a tile's "previous" values and
-  sparkline are read at when the two teams meet on different days or skip weeks.
+- **Previous values and the sparkline** follow the receiving board's meetings, each
+  read at the owning team's meeting of that week (design, decision 5).
 - **Terms:** "inherited" also describes what a linked metric takes from its type in
   some code comments. Those are reworded, so the term has one meaning.
 - **No new dependencies.**

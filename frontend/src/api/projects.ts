@@ -7,6 +7,7 @@
  * run past it.
  */
 import { request } from './client';
+import type { Product } from './products';
 
 /** A project's manager or a product's owner: an employee, not necessarily a team member. */
 export interface NamedPerson {
@@ -79,9 +80,34 @@ export function changeProject(
 
 /**
  * Delete a project with its metrics. Refused with `project.has_values` once
- * any of them has a value, and with `metric.derivation_source` while one is a
- * derivation's source: make it inactive instead.
+ * any of them has a value, with `metric.derivation_source` while one is a
+ * derivation's source, and with `metric.inherited_elsewhere` while another
+ * board inherits one: make it inactive instead.
  */
 export function deleteProject(teamId: string, projectId: string): Promise<void> {
   return request<void>(`${projectsPath(teamId)}/${enc(projectId)}`, { method: 'DELETE' });
+}
+
+/** The team that owns an inherited project or product. */
+export interface OwningTeam {
+  id: string;
+  name: string;
+}
+
+export interface InheritedProject extends Project {
+  team: OwningTeam;
+}
+
+export interface InheritedProduct extends Product {
+  team: OwningTeam;
+}
+
+/** Other teams' projects and products the board inherits a metric of, each once. */
+export interface InheritedParents {
+  projects: InheritedProject[];
+  products: InheritedProduct[];
+}
+
+export function getInheritedParents(teamId: string): Promise<InheritedParents> {
+  return request<InheritedParents>(`/teams/${enc(teamId)}/inherited-parents`);
 }

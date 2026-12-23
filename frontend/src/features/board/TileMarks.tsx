@@ -6,9 +6,11 @@
  */
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { meaningOf, type BoardMetric, type Colour } from '../../api/metrics';
+import { metricLabel } from '../../api/metricLabel';
+import { meaningOf, type BoardMetric, type Colour, type Fallback } from '../../api/metrics';
 import { useFormat } from '../../i18n/format';
 import { describeTarget, describeThreshold } from '../metrics/display';
+import controls from '../../styles/controls.module.css';
 import styles from './board.module.css';
 
 /**
@@ -196,6 +198,86 @@ function Indicator({
       </span>
       <span className={styles.indicatorValue}>{text}</span>
       <span className={styles.indicatorCaption}>{caption}</span>
+    </span>
+  );
+}
+
+/** One fallback in words: "PRJ-042 · RAG Status of CKI-P, from Tue, 6 Oct 2026". */
+export function useFallbackEntry(): (
+  fallback: Pick<Fallback, 'metric' | 'team' | 'date'>,
+) => string {
+  const { t } = useTranslation();
+  const format = useFormat();
+  return (fallback) =>
+    t('inherited.fallbackEntry', {
+      metric: metricLabel(fallback.metric),
+      team: fallback.team.name,
+      date: format.meetingDate(fallback.date),
+    });
+}
+
+/**
+ * The warning that a saved number read inherited sources in the week before:
+ * a sentence, never colour alone, naming each in its accessible name and
+ * listing them in a toggletip opened as the badge's is. Nothing without any.
+ */
+export function FallbackMark({ fallback }: { fallback: Fallback[] }) {
+  const { t } = useTranslation();
+  const entry = useFallbackEntry();
+  const tooltipId = useId();
+  const [open, setOpen] = useState(false);
+  if (fallback.length === 0) return null;
+
+  const title = t(
+    fallback.length === 1 ? 'inherited.fallbackTitle' : 'inherited.fallbackTitleSeveral',
+  );
+  const entries = fallback.map(entry);
+  const interestFor = { interestfor: tooltipId } as Record<string, string>;
+
+  return (
+    <span className={styles.fallbackMark}>
+      <button
+        type="button"
+        className={controls.link}
+        aria-label={t('inherited.fallbackLabel', { name: entries.join('; ') })}
+        aria-expanded={open}
+        {...interestFor}
+        popoverTarget={tooltipId}
+        popoverTargetAction="show"
+      >
+        <span aria-hidden="true">⚠ </span>
+        {title}
+      </button>
+      <span
+        id={tooltipId}
+        popover="hint"
+        role="tooltip"
+        className={styles.tooltip}
+        onToggle={(event) => setOpen(event.newState === 'open')}
+      >
+        <span className={styles.tooltipStatus}>{title}</span>
+        <ul className={styles.fallbackList}>
+          {entries.map((text) => (
+            <li key={text}>{text}</li>
+          ))}
+        </ul>
+      </span>
+    </span>
+  );
+}
+
+/**
+ * The owning team's meeting an inherited value comes from: the date in sight,
+ * the team as well to assistive technology.
+ */
+export function ReadAtLine({ team, date }: { team: string; date: string }) {
+  const { t } = useTranslation();
+  const format = useFormat();
+  const shown = format.meetingDate(date);
+  return (
+    <span className={styles.readAt}>
+      <span aria-hidden="true">{t('inherited.readAt', { date: shown })}</span>
+      <span className="visually-hidden">{t('inherited.readAtLabel', { team, date: shown })}</span>
     </span>
   );
 }

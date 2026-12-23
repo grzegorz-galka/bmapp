@@ -12,7 +12,8 @@ from dataclasses import dataclass
 
 from sqlalchemy import ColumnElement, and_, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, contains_eager
+from sqlalchemy.orm import Session, aliased, contains_eager
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.exceptions import (
     DerivationProductMetricError,
@@ -24,6 +25,11 @@ from app.core.exceptions import (
     MetricDomainImmutableError,
     MetricGroupNotFoundError,
     MetricHasValuesError,
+    MetricInheritDuplicateError,
+    MetricInheritedElsewhereError,
+    MetricInheritedError,
+    MetricInheritOwnTeamError,
+    MetricInheritRetiredError,
     MetricLayoutStaleError,
     MetricNotFoundError,
     MetricNotTypeLinkedError,
@@ -56,6 +62,7 @@ from app.schemas.metric import (
     MetricCreate,
     MetricGroupCreate,
     MetricGroupRename,
+    MetricInherit,
     MetricLayout,
     ThresholdCreate,
     ThresholdRead,
@@ -87,19 +94,41 @@ BOARD_ORDER = (
 )
 
 
+def own_placement() -> ColumnElement[bool]:
+    """Whether a placement is on its metric's owning team's board, as SQL.
+
+    Over `BoardMetric` and `Metric`; any other placement is inherited.
+    `BoardMetric.inherited` is its Python twin, negated.
+    """
+    return BoardMetric.team_id == Metric.team_id
+
+
+def inherited_placement() -> ColumnElement[bool]:
+    """Whether a board only inherits the metric, as SQL: `own_placement()` negated."""
+    return BoardMetric.team_id != Metric.team_id
+
+
 def active_placement() -> ColumnElement[bool]:
     """Whether a placement is active on its board, as SQL over `BoardMetric` and `Metric`.
 
-    Not retired on the board, and not of an inactive project or product. A
-    retired metric type retires nothing: its linked metrics carry on. Every
-    reader that counts, shows or chases a board's active metrics filters by
-    this, so they cannot disagree;
+    Not retired on the board, nor on its owning team's board, and not of an
+    inactive project or product. For an own placement the owning team's
+    placement is itself; an inherited one is retired by its owning team
+    alone. A retired metric type retires nothing: its linked metrics carry
+    on. Every reader that counts, shows or chases a board's active metrics
+    filters by this, so they cannot disagree;
     `BoardMetric.retired` is its Python twin. The parent's status is read,
     never copied onto the placement, so reactivating a project leaves a
     metric retired by hand retired.
     """
+    owning = aliased(BoardMetric)
     return and_(
         BoardMetric.retired_on_board.is_(False),
+        ~exists().where(
+            owning.metric_id == Metric.id,
+            owning.team_id == Metric.team_id,
+            owning.retired_on_board.is_(True),
+        ),
         ~exists().where(Project.id == Metric.project_id, Project.active.is_(False)),
         ~exists().where(Product.id == Metric.product_id, Product.active.is_(False)),
     )
@@ -181,8 +210,74 @@ def add_metric(
     return placement
 
 
+def load_owning_placements(session: Session, placements: Iterable[BoardMetric]) -> None:
+    """Load the placements of every inherited metric among these, in one statement.
+
+    `BoardMetric.retired` reads an inherited metric's placement on its owning
+    team's board; loaded lazily, a board would cost a statement per inherited
+    metric. No statement when none is inherited.
+    """
+    metrics = {
+        placement.metric_id: placement.metric for placement in placements if placement.inherited
+    }
+    if not metrics:
+        return
+    grouped: defaultdict[uuid.UUID, list[BoardMetric]] = defaultdict(list)
+    for placement in session.scalars(select(BoardMetric).where(BoardMetric.metric_id.in_(metrics))):
+        grouped[placement.metric_id].append(placement)
+    for metric_id, metric in metrics.items():
+        set_committed_value(metric, "placements", grouped[metric_id])
+
+
+def inherit_metric(
+    session: Session, team_id: uuid.UUID, payload: MetricInherit, actor_email: str
+) -> BoardMetric:
+    """Place another team's metric on this board, last in the group asked for.
+
+    Always from the team that owns it, since the request names a metric and
+    never a board, so no chain can form. Refused for a metric of the board's
+    own team, one already on the board, and one not active on its owning
+    team's board. The owning team is not asked: anyone may read every board.
+    """
+    if session.get(Team, team_id) is None:
+        raise TeamNotFoundError(team_id)
+    # Before the checks, so two requests to inherit the same metric take turns
+    # and the second finds the first's placement.
+    _lock_board(session, team_id)
+    metric = session.get(Metric, payload.metric_id)
+    if metric is None:
+        raise MetricNotFoundError(payload.metric_id, field="metric_id")
+    if metric.team_id == team_id:
+        raise MetricInheritOwnTeamError(metric.id)
+    if session.get(BoardMetric, (team_id, metric.id)) is not None:
+        raise MetricInheritDuplicateError(metric.id)
+    owning = session.get(BoardMetric, (metric.team_id, metric.id))
+    if owning is None or owning.retired:
+        raise MetricInheritRetiredError(metric.id)
+    _require_member_owner(session, team_id, payload.owner_employee_id)
+    _require_group(session, team_id, payload.group_id)
+    placement = BoardMetric(
+        team_id=team_id,
+        metric=metric,
+        group_id=payload.group_id,
+        position=_next_position(session, team_id, payload.group_id),
+        owner_employee_id=payload.owner_employee_id,
+        hidden=payload.hidden,
+    )
+    session.add(placement)
+    session.commit()
+    logger.info(
+        "Metric %s of team %s inherited by team %s, by %s",
+        metric.id,
+        metric.team_id,
+        team_id,
+        actor_email,
+    )
+    return placement
+
+
 #: What a linked metric takes from its type, and so may not be given beside it.
-_INHERITED_KEYS = ("unit", "decimals", "direction", "value_domain")
+_TYPE_KEYS = ("unit", "decimals", "direction", "value_domain")
 
 
 def _linkable_type(session: Session, payload: MetricCreate) -> MetricType | None:
@@ -203,7 +298,7 @@ def _linkable_type(session: Session, payload: MetricCreate) -> MetricType | None
         raise MetricTypeNotFoundError(payload.metric_type_id, field="metric_type_id")
     if metric_type.retired:
         raise MetricTypeRetiredError(metric_type.id)
-    for key in _INHERITED_KEYS:
+    for key in _TYPE_KEYS:
         if key in payload.model_fields_set:
             raise MetricTypeLinkedError(key)
     return metric_type
@@ -282,8 +377,9 @@ def list_metrics(
 ) -> list[MetricWithThreshold]:
     """A board's metrics, retired ones included, in the board's order.
 
-    Each with its threshold in force today. Two statements however many
-    metrics there are: the placements with their definitions, then every
+    Each with its threshold in force today. A fixed number of statements
+    however many metrics there are: the placements with their definitions,
+    the inherited ones' placements on their owning boards, then every
     version of every one of them.
     """
     if session.get(Team, team_id) is None:
@@ -299,6 +395,7 @@ def list_metrics(
         )
     )
     load_derivations(session, (placement.metric for placement in placements))
+    load_owning_placements(session, placements)
     versions = versions_by_metric(session, [placement.metric_id for placement in placements])
     return [
         MetricWithThreshold(placement, threshold_in_force(versions[placement.metric_id], today))
@@ -331,13 +428,17 @@ def change_metric(
 
     Only the keys the request carried change. The direction may be repeated
     but not changed: every threshold version is read through it. A
-    derivation given replaces the metric's, and null removes it.
+    derivation given replaces the metric's, and null removes it. Of an
+    inherited metric only the receiving board's group, hiding and owner
+    change; any other key is refused, even with the value it has.
     """
     placement = get_board_metric(session, team_id, metric_id)
     metric = placement.metric
     changes = payload.model_dump(exclude_unset=True)
+    if placement.inherited:
+        _refuse_a_change_of_an_inherited_metric(metric_id, changes)
     if metric.metric_type_id is not None:
-        _refuse_an_inherited_change(metric, changes)
+        _refuse_a_change_of_the_type(metric, changes)
     if changes.pop("value_domain", metric.value_domain) != metric.value_domain:
         raise MetricDomainImmutableError()
     direction = changes.pop("direction", metric.direction)
@@ -380,7 +481,16 @@ def change_metric(
     return placement
 
 
-def _refuse_an_inherited_change(metric: Metric, changes: dict[str, object]) -> None:
+def _refuse_a_change_of_an_inherited_metric(
+    metric_id: uuid.UUID, changes: dict[str, object]
+) -> None:
+    """The receiving board sets where it shows an inherited metric, and nothing of the metric."""
+    for key in changes:
+        if key not in _PLACEMENT_KEYS:
+            raise MetricInheritedError(metric_id, key)
+
+
+def _refuse_a_change_of_the_type(metric: Metric, changes: dict[str, object]) -> None:
     """A linked metric's unit and decimals are its type's until it is detached.
 
     Repeating the current value is no change, so it is accepted and dropped,
@@ -398,13 +508,25 @@ def delete_metric(
 ) -> None:
     """Delete a metric no value was ever recorded for, with its threshold versions.
 
-    Refused while a derivation on any board reads it. A metric type it is
-    linked to stays, with its versions.
+    Refused while a derivation on any board reads it, or another board
+    inherits it. A metric type it is linked to stays, with its versions. On a
+    board that only inherits the metric, that placement alone is removed,
+    whatever values its owning team has recorded.
     """
     placement = get_board_metric(session, team_id, metric_id)
+    if placement.inherited:
+        session.delete(placement)
+        session.commit()
+        # Read again when next asked for, without the placement just removed.
+        session.expire(placement.metric, ["placements"])
+        logger.info(
+            "Metric %s no longer inherited by team %s, by %s", metric_id, team_id, actor_email
+        )
+        return
     if session.scalar(select(exists().where(MetricValue.metric_id == metric_id))):
         raise MetricHasValuesError(metric_id)
     refuse_removing_a_source(session, metric_id)
+    refuse_deleting_an_inherited_metric(session, Metric.id == metric_id, metric_id)
     session.delete(placement)
     session.delete(placement.metric)
     session.commit()
@@ -423,7 +545,7 @@ def record_threshold(
     Versions are never edited: what a past meeting was judged against stays
     on record, and a mistake is corrected by a newer version.
     """
-    placement = get_board_metric(session, team_id, metric_id)
+    placement = get_own_metric(session, team_id, metric_id)
     if placement.metric.metric_type_id is not None:
         # Whoever asks, an administrator included: a linked metric's versions
         # are its type's, recorded in the catalogue, so the board is no back door.
@@ -538,7 +660,7 @@ def detach_metric(
     order. The definition is already the metric's own. Under a lock on the
     metric row, so two detachments cannot both copy.
     """
-    placement = get_board_metric(session, team_id, metric_id)
+    placement = get_own_metric(session, team_id, metric_id)
     metric = session.scalars(
         select(Metric)
         .where(Metric.id == metric_id)
@@ -779,15 +901,45 @@ def _lock_board(session: Session, team_id: uuid.UUID) -> None:
 
 
 def get_board_metric(session: Session, team_id: uuid.UUID, metric_id: uuid.UUID) -> BoardMetric:
-    """A metric's placement on this board, with its definition loaded.
+    """A metric's placement on this board, own or inherited, with its definition loaded.
 
-    `MetricNotFoundError` when the board has no such placement: another
-    team's metric alike.
+    For reading, and for what a receiving board may do with an inherited
+    metric: place, hide and stop inheriting it. Every write to the metric or
+    its values goes through `get_own_metric` instead. `MetricNotFoundError`
+    when the board has no such placement: another team's metric alike.
     """
     placement = session.get(BoardMetric, (team_id, metric_id))
     if placement is None:
         raise MetricNotFoundError(metric_id)
     return placement
+
+
+def get_own_metric(session: Session, team_id: uuid.UUID, metric_id: uuid.UUID) -> BoardMetric:
+    """A metric's placement on its owning team's board, which is the board in the path.
+
+    What permits a write to the metric or its values: a board that only
+    inherits it is refused with `MetricInheritedError`, whoever asks, and a
+    board with neither with `MetricNotFoundError`.
+    """
+    placement = get_board_metric(session, team_id, metric_id)
+    if placement.inherited:
+        raise MetricInheritedError(metric_id)
+    return placement
+
+
+def refuse_deleting_an_inherited_metric(
+    session: Session, whose: ColumnElement[bool], owner_id: uuid.UUID
+) -> None:
+    """Refuse while another team's board inherits a metric that `whose` selects.
+
+    `whose` is over `Metric`: one metric, or a project's or product's. The
+    foreign key from a placement cascades, so this is the only guard.
+    """
+    inherited_elsewhere = exists().where(
+        BoardMetric.metric_id == Metric.id, inherited_placement(), whose
+    )
+    if session.scalar(select(inherited_elsewhere)):
+        raise MetricInheritedElsewhereError(owner_id)
 
 
 def lock_board_and_check_name(

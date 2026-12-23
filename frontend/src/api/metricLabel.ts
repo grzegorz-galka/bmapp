@@ -17,16 +17,19 @@ export function metricLabel(metric: MetricParent & { name: string }): string {
 }
 
 /** Where a metric's number comes from. */
-export type MetricSource = 'project' | 'product' | 'derivation' | 'custom';
+export type MetricSource = 'inherited' | 'project' | 'product' | 'derivation' | 'custom';
 
 /**
  * A metric's source, read from what every metric read already carries and
- * never stored. The database never derives a project's or product's metric,
- * so at most one of the three is set.
+ * never stored. An inherited metric is that whatever its own source: what
+ * matters on this board is that another team records it. The database never
+ * derives a project's or product's metric, so at most one of the other three
+ * is set.
  */
 export function metricSource(
-  metric: MetricParent & { derivation: Derivation | null },
+  metric: MetricParent & { derivation: Derivation | null; inherited?: boolean },
 ): MetricSource {
+  if (metric.inherited) return 'inherited';
   if (metric.project) return 'project';
   if (metric.product) return 'product';
   return metric.derivation ? 'derivation' : 'custom';

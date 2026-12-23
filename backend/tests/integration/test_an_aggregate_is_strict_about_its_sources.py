@@ -10,7 +10,7 @@ from tests.integration.aggregates_api import aggregate_metric, budget_type, proj
 from tests.integration.derivations_api import derive, errors_of
 from tests.integration.meetings_api import open_meeting
 from tests.integration.metric_types_api import rag_status_type, record_rag
-from tests.integration.metrics_api import freeze_today, record
+from tests.integration.metrics_api import CKIP_LEADER, freeze_today, inherit, record
 from tests.integration.projects_api import add_project
 from tests.integration.teams_api import register
 
@@ -73,3 +73,27 @@ def test_nothing_to_derive_from(
 
     assert response.status_code == 409
     assert errors_of(response) == [(None, "derivation.no_sources")]
+
+
+def test_an_inherited_source_with_no_value_in_either_week(
+    client: TestClient, at_a_meeting: tuple[str, str]
+) -> None:
+    """Scenario: An inherited source with no value in either week.
+
+    CKI-P met in both weeks and recorded nothing for it.
+    """
+    team, meeting = at_a_meeting
+    ckip = register(client, "CKI-P", CKIP_LEADER)["id"]
+    rag = rag_status_type(client)["id"]
+    _, own = project_metric(client, team, "PRJ-050", rag)
+    record_rag(client, team, meeting, own, "green")
+    _, inherited = project_metric(client, ckip, "PRJ-042", rag)
+    inherit(client, team, inherited)
+    for date in ("2026-10-06", "2026-10-13"):
+        open_meeting(client, ckip, date)
+    count = aggregate_metric(client, team, "colour_count", rag, colour="red")["id"]
+
+    response = derive(client, team, meeting, count)
+
+    assert response.status_code == 409
+    assert errors_of(response) == [(f"sources[{inherited}]", "derivation.source_missing")]

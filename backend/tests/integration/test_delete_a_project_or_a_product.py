@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.models import BoardMetric, Metric, MetricThreshold
 from tests.integration.derivations_api import derived_metric
 from tests.integration.meetings_api import error_of, open_meeting
-from tests.integration.metrics_api import freeze_today
+from tests.integration.metrics_api import freeze_today, inherit, metrics_of
 from tests.integration.projects_api import (
     add_product,
     add_project,
@@ -138,3 +138,31 @@ def test_deleting_a_project_whose_metric_is_a_source_is_refused(
     assert [p["id"] for p in projects_of(client, team["id"])] == [project["id"]]
     session.expire_all()
     assert session.query(Metric).count() == 4
+
+
+def test_deleting_a_project_whose_metric_is_inherited_is_refused(
+    client: TestClient, session: Session
+) -> None:
+    """Scenario: Deleting a project whose metric is inherited is refused.
+
+    A product whose metric is inherited is refused alike.
+    """
+    team = register(client, "CKI-P")
+    board = register(client, "Zarząd", "zarzad-lead@example.com")
+    project = add_project(client, team["id"], code="PRJ-042")
+    product = add_product(client, team["id"])
+    budget = seed_metric(session, team["id"], "Budget consumed", project_id=project["id"])
+    seed_metric(session, team["id"], "Scope change", project_id=project["id"])
+    nps = seed_metric(session, team["id"], "NPS", product_id=product["id"])
+    inherit(client, board["id"], budget)
+    inherit(client, board["id"], nps)
+    before = metrics_of(client, team["id"])
+
+    project_response = client.delete(f"/teams/{team['id']}/projects/{project['id']}")
+    product_response = client.delete(f"/teams/{team['id']}/products/{product['id']}")
+
+    assert project_response.status_code == product_response.status_code == 409
+    assert error_of(project_response) == (None, "metric.inherited_elsewhere")
+    assert error_of(product_response) == (None, "metric.inherited_elsewhere")
+    assert [p["id"] for p in projects_of(client, team["id"])] == [project["id"]]
+    assert metrics_of(client, team["id"]) == before

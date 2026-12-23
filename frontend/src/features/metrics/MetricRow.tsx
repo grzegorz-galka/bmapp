@@ -8,6 +8,7 @@ import { describeFailure } from '../../i18n/apiErrors';
 import { useFormat } from '../../i18n/format';
 import { describeDirection, describeThreshold } from './display';
 import { HiddenSwitch, MetricForm, type MetricDraft } from './MetricForm';
+import { InheritedMetricRow } from './InheritedMetricRow';
 import {
   DerivationReading,
   toDerivationDraft,
@@ -46,21 +47,7 @@ import meetingStyles from '../meetings/meetings.module.css';
 
 type Panel = 'none' | 'edit' | 'threshold' | 'history' | 'detach';
 
-/**
- * One metric on the settings page, with what may be done to it. `arrange`
- * holds the controls that move it in the board's layout, `rowProps` what
- * makes it a place to drop, and `handleProps` what makes its handle the one
- * place a drag starts; all come from the layout around it.
- */
-export function MetricRow({
-  teamId,
-  metric,
-  members,
-  mayConfigure,
-  arrange,
-  rowProps,
-  handleProps,
-}: {
+type RowProps = {
   teamId: string;
   metric: Metric;
   members: Member[];
@@ -68,7 +55,28 @@ export function MetricRow({
   arrange?: ReactNode;
   rowProps?: HTMLAttributes<HTMLLIElement>;
   handleProps?: HTMLAttributes<HTMLSpanElement>;
-}) {
+};
+
+/**
+ * One metric on the settings page, with what may be done to it. `arrange`
+ * holds the controls that move it in the board's layout, `rowProps` what
+ * makes it a place to drop, and `handleProps` what makes its handle the one
+ * place a drag starts; all come from the layout around it. Another team's
+ * metric, inherited, has a row of its own: this board changes little of it.
+ */
+export function MetricRow(props: RowProps) {
+  return props.metric.inherited ? <InheritedMetricRow {...props} /> : <OwnMetricRow {...props} />;
+}
+
+function OwnMetricRow({
+  teamId,
+  metric,
+  members,
+  mayConfigure,
+  arrange,
+  rowProps,
+  handleProps,
+}: RowProps) {
   const { t } = useTranslation();
   const format = useFormat();
   const changeMetric = useChangeMetric(teamId);
@@ -120,7 +128,7 @@ export function MetricRow({
       JSON.stringify(toDerivationWrite(toDerivationDraft(metric.derivation, format), format));
     const change = {
       name: draft.name,
-      // What a linked metric inherits is never sent: the type changes it.
+      // What a linked metric takes from its type is never sent: the type changes it.
       ...(linkedType ? {} : { unit: draft.unit, decimals: draft.decimals }),
       ...placement,
       ...(unchanged ? {} : { derivation: derived }),
@@ -310,7 +318,7 @@ export function MetricRow({
             submitLabel={changeMetric.isPending ? t('metrics.saving') : t('metrics.save')}
             pending={changeMetric.isPending}
             directionFixed
-            inherited={linkedType ? metric : undefined}
+            fromType={linkedType ? metric : undefined}
             // Neither a project's or product's metric nor a RAG one is derived.
             derivation={
               !derivable

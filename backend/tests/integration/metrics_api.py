@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.models import MetricThreshold
+from tests.integration.teams_api import register
 
 #: A Monday. The week's meeting is on Wednesday the 14th, the last on the 7th.
 MONDAY = datetime.date(2026, 10, 12)
@@ -146,3 +147,29 @@ def put_layout(
 def placement(metric: Any) -> tuple[str | None, int]:
     """Where a metric sits on its board: its group's name, or none, and its position there."""
     return (metric["group"]["name"] if metric["group"] else None, metric["position"])
+
+
+#: The leaders of the owning team and of a board that inherits its metrics.
+CKIP_LEADER = "lead.ckip@pse.pl"
+ZARZAD_LEADER = "lead.zarzad@pse.pl"
+
+
+def owning_and_inheriting(client: TestClient) -> tuple[str, str]:
+    """Register CKI-P, whose metrics are inherited, and Zarząd, which inherits them."""
+    ckip = register(client, "CKI-P", CKIP_LEADER)["id"]
+    zarzad = register(client, "Zarząd", ZARZAD_LEADER)["id"]
+    return str(ckip), str(zarzad)
+
+
+def post_inherited(client: TestClient, team_id: str, metric_id: str, **fields: Any) -> Any:
+    """Inherit another team's metric; returns the raw response, as many tests expect a refusal."""
+    return client.post(
+        f"/teams/{team_id}/inherited-metrics", json={"metric_id": metric_id, **fields}
+    )
+
+
+def inherit(client: TestClient, team_id: str, metric_id: str, **fields: Any) -> Any:
+    """Inherit another team's metric and return it, failing the test if that is refused."""
+    response = post_inherited(client, team_id, metric_id, **fields)
+    assert response.status_code == 201, response.json()
+    return response.json()

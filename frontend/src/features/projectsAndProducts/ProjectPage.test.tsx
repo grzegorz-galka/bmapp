@@ -60,6 +60,8 @@ function metric(overrides: Partial<Metric> = {}): Metric {
   return {
     id: 'metric-budget',
     team_id: TEAM_ID,
+    team: { id: TEAM_ID, name: TEAM.name },
+    inherited: false,
     metric_type: null,
     name: 'Budget consumed',
     unit: '%',
@@ -90,6 +92,8 @@ function point(date: string, value: string | null): TrendPoint {
     manual_status: null,
     comment: null,
     threshold: THRESHOLD,
+    read_at: null,
+    fallback: [],
   };
 }
 

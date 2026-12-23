@@ -6,7 +6,14 @@ from fastapi.testclient import TestClient
 
 from tests.integration.meetings_api import open_meeting
 from tests.integration.metric_types_api import add_rag_metric
-from tests.integration.metrics_api import add_metric, board_of, freeze_today, record
+from tests.integration.metrics_api import (
+    add_metric,
+    board_of,
+    freeze_today,
+    inherit,
+    owning_and_inheriting,
+    record,
+)
 from tests.integration.teams_api import add, member_id, register
 
 OWNER = "owner@example.com"
@@ -99,3 +106,23 @@ def test_a_rag_metric_without_a_value_is_missing(
             "product": None,
         }
     ]
+
+
+def test_an_inherited_metric_is_not_counted(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Scenario: An inherited metric is not counted."""
+    freeze_today(monkeypatch)
+    ckip, zarzad = owning_and_inheriting(client)
+    open_meeting(client, ckip, "2026-10-13")
+    meeting = open_meeting(client, zarzad, "2026-10-14")["id"]
+    for name in ("Revenue", "Costs"):
+        record(client, zarzad, meeting, add_metric(client, zarzad, name)["id"], value="1")
+    inherit(client, zarzad, add_metric(client, ckip, "OTIF-Etap")["id"])
+
+    board = board_of(client, zarzad, meeting)
+
+    completeness = board["completeness"]
+    assert (completeness["recorded"], completeness["total"]) == (2, 2)
+    assert completeness["missing"] == []
+    assert len(board["metrics"]) == 3

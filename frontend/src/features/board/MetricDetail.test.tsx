@@ -25,13 +25,16 @@ import {
   aggregateAnswer,
   aggregateMetric,
   aggregateOf,
+  CKIP,
   definition,
+  inheritedDefinition,
   errorResponse,
   foundIn,
   jsonResponse,
   LEADER_NAME,
   productParent,
   projectParent,
+  gap,
   ragDefinition,
   serveBoard,
   TEAM_ID,
@@ -314,6 +317,7 @@ describe('the metric detail lists a derived value’s sources', () => {
         rag: null,
         previous: null,
         weight: null,
+        fallback: false,
       })),
       aggregate: null,
       ...overrides,
@@ -561,7 +565,7 @@ describe('the metric detail lists an aggregate’s sources', () => {
     const answer = aggregateAnswer(
       '1',
       foundIn('red', 'amber', 'green'),
-      { aggregate: aggregateOf({ without_metric: [projectParent('PRJ-050')] }) },
+      { aggregate: aggregateOf({ without_metric: [gap(projectParent('PRJ-050'))] }) },
       SHOWN.date,
     );
     fixtures.derive = () => jsonResponse(answer);
@@ -608,6 +612,20 @@ describe('the metric detail lists an aggregate’s sources', () => {
       'The values or the active projects have changed since: 2 was recorded, they now give 1.',
     );
     expect(writesOf(fetchMock)).toEqual([]);
+  });
+
+  it("names a gap of another team's with its team", async () => {
+    const answer = aggregateAnswer('1', foundIn('red', 'green'), {}, SHOWN.date);
+    answer.aggregate = aggregateOf({
+      without_metric: [gap(projectParent('PRJ-050')), { ...projectParent('PRJ-060'), team: CKIP }],
+    });
+    fixtures.derive = () => jsonResponse(answer);
+
+    const { dialog } = await openAggregate(aggregateMetric(answer), '1.000000');
+
+    expect(within(dialog).getByText(/^No metric of this type/)).toHaveTextContent(
+      'No metric of this type: PRJ-050, PRJ-060 (CKI-P).',
+    );
   });
 
   it('lists the numbers of products', async () => {
@@ -667,6 +685,8 @@ describe("a RAG metric's detail", () => {
         manual_status: null,
         comment: null,
         threshold: null,
+        read_at: null,
+        fallback: [],
       })),
       corrections: [],
     };
@@ -762,5 +782,113 @@ describe("a RAG metric's detail", () => {
         .getByText(/Reported too late/)
         .closest('li'),
     ).toHaveTextContent('Green → Amber');
+  });
+});
+
+// Requirement: The metric detail of an inherited metric (metric-values).
+describe('the metric detail of an inherited metric', () => {
+  const point = (date: string, readAt: string | null, value: string | null) => ({
+    ...TREND.points[0]!,
+    meeting_id: `m-${date}`,
+    date,
+    value,
+    status: value === null ? ('no_data' as const) : ('green' as const),
+    comment: null,
+    read_at: readAt ? { meeting_id: `m-ckip-${readAt}`, date: readAt } : null,
+  });
+
+  it('The detail names the owning team', async () => {
+    const metric = inheritedDefinition({
+      // Derived on CKI-P's board: nothing is derived from here.
+      derivation: { kind: 'mean', sources: [], aggregate: null },
+    });
+    fixtures.trend = {
+      metric,
+      points: [
+        point('2026-10-07', '2026-10-06', '90'),
+        point('2026-10-14', '2026-10-13', '92'),
+        point('2026-10-21', null, null),
+      ],
+      corrections: [],
+    };
+    await renderWithLanguage(
+      <MetricDetail
+        teamId={TEAM_ID}
+        metric={metric}
+        onClose={() => {}}
+        meeting={{ id: 'm-2026-10-14', date: '2026-10-14' }}
+        recorded="92"
+      />,
+      'en',
+    );
+    const dialog = screen.getByRole('dialog', { name: 'OTIF-Etap' });
+
+    expect(within(dialog).getByText('Inherited from CKI-P')).toBeInTheDocument();
+    const grid = await within(dialog).findByRole('table', { name: en.detail.valuesHeading });
+    expect(
+      within(grid)
+        .getAllByRole('columnheader')
+        .map((cell) => cell.textContent),
+    ).toEqual([
+      en.detail.date,
+      'Meeting of CKI-P',
+      en.detail.value,
+      en.detail.status,
+      en.detail.commentColumn,
+    ]);
+    const rows = within(grid)
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => Array.from(row.children).map((cell) => cell.textContent));
+    // Each of the board's meetings, newest first, with CKI-P's of that week or none.
+    expect(rows.map((row) => row.slice(0, 2))).toEqual([
+      ['2026-10-21', ''],
+      ['2026-10-14', '2026-10-13'],
+      ['2026-10-07', '2026-10-06'],
+    ]);
+    expect(rows[1]![2]).toBe('92');
+    expect(rows[0]![2]).not.toMatch(/\d/);
+    // Nothing that changes the metric, nor a derivation to work out.
+    expect(
+      within(dialog)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual([en.detail.close]);
+    expect(within(dialog).queryByText(en.detail.sourcesHeading)).not.toBeInTheDocument();
+    expect(writesOf(fetchMock)).toEqual([]);
+  });
+});
+
+// Requirement: A saved fallback is shown with the value (derived-metrics).
+describe('the metric detail warns of a saved fallback', () => {
+  it('The detail names the fallback', async () => {
+    fixtures.trend = {
+      ...TREND,
+      points: [
+        TREND.points[0]!,
+        {
+          ...TREND.points[1]!,
+          fallback: [
+            {
+              team: CKIP,
+              metric: { id: 'metric-prj-042-rag', name: 'RAG Status', ...projectParent('PRJ-042') },
+              meeting_id: 'm-ckip-2026-08-25',
+              date: '2026-08-25',
+            },
+          ],
+        },
+      ],
+    };
+    const dialog = await renderDetail();
+
+    const grid = await within(dialog).findByRole('table', { name: en.detail.valuesHeading });
+    const [, marked, plain] = within(grid).getAllByRole('row');
+    expect(within(marked!).getByRole('rowheader')).toHaveTextContent('2026-09-02');
+    expect(
+      within(marked!).getByRole('button', {
+        name: `${en.inherited.fallbackTitle}: PRJ-042 · RAG Status of CKI-P, from Tue, 25 Aug 2026`,
+      }),
+    ).toHaveTextContent(en.inherited.fallbackTitle);
+    expect(within(plain!).queryByRole('button')).toBeNull();
   });
 });

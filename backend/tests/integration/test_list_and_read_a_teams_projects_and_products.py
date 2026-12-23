@@ -7,6 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.integration.meetings_api import error_of
+from tests.integration.metrics_api import inherit, owning_and_inheriting
+from tests.integration.project_metrics_api import add_metric_of
 from tests.integration.projects_api import add_product, add_project, products_of, projects_of
 from tests.integration.teams_api import register
 
@@ -66,3 +68,17 @@ def test_the_list_of_an_unknown_team(client: TestClient) -> None:
     for kind in ("projects", "products"):
         response = client.get(f"/teams/{unknown}/{kind}")
         assert (response.status_code, error_of(response)) == (404, (None, "team.not_found"))
+
+
+def test_an_inherited_project_is_not_the_teams_own(client: TestClient) -> None:
+    """Scenario: An inherited project is not the team's own."""
+    ckip, zarzad = owning_and_inheriting(client)
+    project = add_project(client, ckip, code="PRJ-042")["id"]
+    inherit(
+        client, zarzad, add_metric_of(client, ckip, "Budget consumed", project_id=project)["id"]
+    )
+
+    response = client.get(f"/teams/{zarzad}/projects/{project}")
+
+    assert projects_of(client, zarzad) == []
+    assert (response.status_code, error_of(response)) == (404, ("project_id", "project.not_found"))

@@ -15,7 +15,7 @@ import { pl } from '../../i18n/pl';
 import type { Language } from '../../i18n/languages';
 import type { Member, TeamDetail } from '../../api/teams';
 import type { EmployeeSuggestion } from '../../api/employees';
-import type { Project } from '../../api/projects';
+import type { InheritedParents, Project } from '../../api/projects';
 import type { Product } from '../../api/products';
 
 const TEAM_ID = 'team-1';
@@ -79,7 +79,7 @@ function errorResponse(status: number, field: string | null, code: string) {
  * change as the server would, and each write with what the test queued.
  */
 function serve(
-  state: { projects: Project[]; products: Product[] },
+  state: { projects: Project[]; products: Product[]; inherited?: InheritedParents },
   writes: Partial<Record<string, () => Response>> = {},
   found: EmployeeSuggestion[] = [],
 ) {
@@ -89,6 +89,9 @@ function serve(
     if (url.startsWith('/api/employees')) return Promise.resolve(jsonResponse(found));
     if (url.endsWith('/projects')) return Promise.resolve(jsonResponse(state.projects));
     if (url.endsWith('/products')) return Promise.resolve(jsonResponse(state.products));
+    if (url.endsWith('/inherited-parents')) {
+      return Promise.resolve(jsonResponse(state.inherited ?? { projects: [], products: [] }));
+    }
     return Promise.resolve(jsonResponse(TEAM));
   });
 }
@@ -212,6 +215,54 @@ describe("The team's projects and products page", () => {
     expect(requests('DELETE')).toEqual([
       { url: `/api/teams/${TEAM_ID}/projects/project-1`, body: undefined },
     ]);
+  });
+
+  it("A refused deletion of an inherited project's is explained", async () => {
+    const user = userEvent.setup();
+    serve(
+      { projects: [project()], products: [] },
+      { DELETE: () => errorResponse(409, null, 'metric.inherited_elsewhere') },
+    );
+    await renderPage(LEADER);
+    await screen.findByRole('link', { name: 'PRJ-042 · Billing rewrite' });
+
+    await user.click(screen.getByRole('button', { name: 'Delete: PRJ-042 · Billing rewrite' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: list.delete }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(list.inheritedElsewhere);
+    expect(document.body.textContent).not.toContain('English for a developer.');
+    await user.click(within(dialog).getByRole('button', { name: list.cancel }));
+    expect(screen.getByRole('link', { name: 'PRJ-042 · Billing rewrite' })).toBeInTheDocument();
+  });
+
+  it('The page lists inherited projects apart', async () => {
+    const inherited: InheritedParents = {
+      projects: [
+        { ...project({ team_id: 'team-ckip' }), team: { id: 'team-ckip', name: 'CKI-P' } },
+      ],
+      products: [{ ...PRODUCT, team_id: 'team-ckip', team: { id: 'team-ckip', name: 'CKI-P' } }],
+    };
+    serve({ projects: [], products: [], inherited });
+    await renderPage(LEADER);
+
+    const section = within(await screen.findByRole('region', { name: list.inheritedHeading }));
+    const row = within(section.getByRole('list', { name: list.inheritedProjectsLabel })).getByRole(
+      'listitem',
+    );
+    expect(row).toHaveTextContent('PRJ-042 · Billing rewrite');
+    expect(row).toHaveTextContent('Team: CKI-P');
+    expect(row).toHaveTextContent(common.active);
+    const product = within(
+      section.getByRole('list', { name: list.inheritedProductsLabel }),
+    ).getByRole('listitem');
+    expect(product).toHaveTextContent('Customer portal');
+    expect(product).toHaveTextContent('Team: CKI-P');
+    // Not among the team's own, and nothing to change, deactivate or delete it.
+    expect(screen.getByText(list.noProjects)).toBeInTheDocument();
+    expect(screen.getByText(list.noProducts)).toBeInTheDocument();
+    expect(section.queryAllByRole('button')).toHaveLength(0);
+    expect(section.queryAllByRole('link')).toHaveLength(0);
   });
 
   it('an active project past its end is marked', async () => {

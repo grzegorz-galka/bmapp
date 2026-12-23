@@ -753,6 +753,39 @@ export const en = {
     product: 'Product {{name}}',
     derivation: 'Derived',
     custom: 'Custom',
+    inherited: 'Inherited from {{team}}',
+    inheritedProject: 'Inherited from {{team}}, project {{code}}',
+    inheritedProduct: 'Inherited from {{team}}, product {{name}}',
+  },
+  inherited: {
+    // A metric another team owns, placed read-only on this board.
+    from: 'Inherited from {{team}}',
+    settingsNote:
+      'Changed and recorded on the board of {{team}}. Here you set its group, owner and whether it is hidden.',
+    stop: 'Stop inheriting',
+    stopLabel: 'Stop inheriting: {{name}}',
+    stopHeading: 'Stop inheriting “{{name}}”?',
+    stopBody:
+      'The metric leaves this board. It stays on the board of {{team}} with its values and thresholds, and this board can inherit it again.',
+    stopConfirm: 'Stop inheriting',
+    stopping: 'Stopping…',
+    cancel: 'Cancel',
+    // The tile: the owning team’s meeting that week, or nothing to show.
+    noData: 'No data yet',
+    readAt: 'From {{date}}',
+    readAtLabel: 'From the meeting of {{team}} on {{date}}',
+    readAtColumn: 'Meeting of {{team}}',
+    recordedBy: 'Recorded by {{team}}',
+    // An aggregate that read an inherited source in the ISO week before.
+    fallbackTitle: 'Uses a value from the week before',
+    fallbackTitleSeveral: 'Uses values from the week before',
+    fallbackEntry: '{{metric}} of {{team}}, from {{date}}',
+    fallbackLabel: 'Uses a value from the week before: {{name}}',
+    fallbackNote:
+      'A source has no value this week, so its value from the week before is used. This is saved with the number.',
+    fallbackNoteSeveral:
+      'Some sources have no value this week, so their values from the week before are used. This is saved with the number.',
+    gapOfTeam: '{{name}} ({{team}})',
   },
   metricTypes: {
     heading: 'Metric types',
@@ -816,6 +849,28 @@ export const en = {
     directionRequired: 'Choose a direction.',
     back: 'Back',
     next: 'Next',
+    // Another team’s metric placed on this board: source, then details.
+    stepOfTwo: 'Step {{step}} of 2: {{name}}',
+    source_inherited: 'Inherited',
+    sourceHint_inherited:
+      'Another team’s metric, recorded on that team’s board and read-only here.',
+    inheritedTeamLabel: 'Team it comes from',
+    inheritedMetricLabel: 'Metric of that team',
+    chooseTeam: 'Choose a team',
+    chooseMetric: 'Choose a metric',
+    teamRequired: 'Choose a team.',
+    metricRequired: 'Choose a metric.',
+    noInheritable: 'This team has no metric this board can inherit.',
+    teamsLoading: 'Loading the teams…',
+    teamsLoadFailed: 'Could not load the teams.',
+    inheritableLoading: 'Loading the team’s metrics…',
+    inheritableLoadFailed: 'Could not load the team’s metrics.',
+    summary_inherited: 'Inherited from {{team}}',
+    inheritedSummary: 'Inherits “{{metric}}” from {{team}}.',
+    inheritedDefinition:
+      'Its definition, thresholds and values are kept by {{team}}. This board sets only its group, owner and whether it is hidden.',
+    inherit: 'Inherit metric',
+    inheriting: 'Adding…',
   },
   pulse: {
     view: 'Pulse check',
@@ -952,6 +1007,14 @@ export const en = {
       deleteWarning:
         'Its metrics and their threshold versions are deleted with it. Once a value is recorded for any of them it cannot be deleted; make it inactive instead.',
       deleting: 'Deleting…',
+      // Other teams’ projects and products the board inherits a metric of.
+      inheritedHeading: 'Inherited',
+      inheritedHint: 'Other teams’ projects and products whose metrics this board inherits.',
+      inheritedProjectsLabel: 'Inherited projects',
+      inheritedProductsLabel: 'Inherited products',
+      ownedByTeam: 'Team: {{team}}',
+      inheritedElsewhere:
+        'Another team’s board inherits one of its metrics, so it cannot be deleted. Make it inactive instead.',
     },
     detail: {
       jiraLink: 'Jira board',
@@ -1132,6 +1195,14 @@ export const en = {
     'metric_value.wrong_domain': 'This metric does not take this kind of value.',
     'derivation.rag_metric': 'A RAG metric cannot be derived.',
     'derivation_source.rag_metric': 'A RAG metric has no number to derive from.',
+    'metric.inherited': 'This metric is inherited: it is changed and recorded on its team’s board.',
+    'metric.inherited_elsewhere':
+      'Another team’s board inherits this metric. Retire it instead of deleting it.',
+    'metric_inherit.own_team': 'This is the board’s own metric, so it cannot be inherited.',
+    'metric_inherit.duplicate': 'This metric is already on this board.',
+    'metric_inherit.retired': 'The metric is retired on its team’s board.',
+    'metric_value.fallback_invalid':
+      'The sources have changed since the number was derived. Derive it again.',
   },
 } as const;
 

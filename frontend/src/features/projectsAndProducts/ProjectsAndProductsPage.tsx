@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { EmailInput } from '../../components/EmailInput';
 import type { Product } from '../../api/products';
-import type { Project } from '../../api/projects';
+import { ApiError } from '../../api/client';
+import type { InheritedProduct, InheritedProject, Project } from '../../api/projects';
 import { BackLink } from '../../components/BackLink';
 import { Modal } from '../../components/Modal';
 import { useHere } from '../../components/origin';
@@ -25,6 +27,7 @@ import {
   useCreateProject,
   useDeleteProduct,
   useDeleteProject,
+  useInheritedParents,
   useProducts,
   useProjects,
 } from './useProjectsAndProducts';
@@ -54,6 +57,8 @@ export function ProjectsAndProductsPage() {
   const team = useTeam(teamId);
   const projects = useProjects(teamId);
   const products = useProducts(teamId);
+  // Not waited for: the team's own lists stand without it.
+  const inherited = useInheritedParents(teamId);
   const [dialog, setDialog] = useState<Dialog | null>(null);
 
   const back = (
@@ -104,6 +109,9 @@ export function ProjectsAndProductsPage() {
         mayConfigure={mayConfigure}
         openDialog={setDialog}
       />
+      {inherited.data && (
+        <InheritedList projects={inherited.data.projects} products={inherited.data.products} />
+      )}
 
       {dialog?.kind === 'project' && (
         <ProjectDialog teamId={teamId} project={dialog.project} onClose={close} />
@@ -302,6 +310,75 @@ function ProductList({
               </li>
             );
           })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Other teams' projects and products whose metrics the board inherits, apart
+ * from the team's own: each names its owning team and its status, and offers
+ * nothing to change, since only that team does.
+ */
+function InheritedList({
+  projects,
+  products,
+}: {
+  projects: InheritedProject[];
+  products: InheritedProduct[];
+}) {
+  const { t } = useTranslation();
+  if (projects.length === 0 && products.length === 0) return null;
+
+  return (
+    <section className={styles.section} aria-labelledby="inherited-heading">
+      <div className={styles.sectionHeader}>
+        <h2 id="inherited-heading" className={styles.sectionHeading}>
+          {t('projectsAndProducts.list.inheritedHeading')}
+        </h2>
+      </div>
+      <p className={`${styles.hint} ${styles.sectionHint}`}>
+        {t('projectsAndProducts.list.inheritedHint')}
+      </p>
+      {projects.length > 0 && (
+        <ul
+          className={teamStyles.list}
+          aria-label={t('projectsAndProducts.list.inheritedProjectsLabel')}
+        >
+          {projects.map((project) => (
+            <li key={project.id} className={teamStyles.item}>
+              <span className={teamStyles.itemMain}>
+                <span className={teamStyles.itemName}>
+                  <span className={styles.code}>{project.code}</span> · {project.name}
+                  <StatusMarks active={project.active} pastEnd={project.past_end} />
+                </span>
+                <span className={teamStyles.itemMeta}>
+                  {t('projectsAndProducts.list.ownedByTeam', { team: project.team.name })}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {products.length > 0 && (
+        <ul
+          className={teamStyles.list}
+          aria-label={t('projectsAndProducts.list.inheritedProductsLabel')}
+        >
+          {products.map((product) => (
+            <li key={product.id} className={teamStyles.item}>
+              <span className={teamStyles.itemMain}>
+                <span className={teamStyles.itemName}>
+                  {product.name}
+                  <StatusMarks active={product.active} />
+                </span>
+                <span className={teamStyles.itemMeta}>
+                  {t('projectsAndProducts.list.ownedByTeam', { team: product.team.name })}
+                </span>
+              </span>
+            </li>
+          ))}
         </ul>
       )}
     </section>
@@ -647,8 +724,8 @@ function ProductDialog({
 
 /**
  * Asks before deleting, since the metrics go with it. A refusal - values
- * recorded, or a metric another board derives from - is shown in the dialog,
- * which says to make it inactive instead.
+ * recorded, or a metric another board derives from or inherits - is shown in
+ * the dialog, which says to make it inactive instead.
  */
 function DeleteDialog({
   heading,
@@ -701,6 +778,18 @@ function DeleteDialog({
   );
 }
 
+/**
+ * Why a deletion was refused. The general text for an inherited metric
+ * speaks of retiring that metric; here it is the project or product that
+ * goes inactive instead.
+ */
+function describeDeleteFailure(t: TFunction, error: Error | null): string | undefined {
+  if (error instanceof ApiError && error.errors[0]?.code === 'metric.inherited_elsewhere') {
+    return t('projectsAndProducts.list.inheritedElsewhere');
+  }
+  return describeFailure(t, error);
+}
+
 function DeleteProjectDialog({
   teamId,
   project,
@@ -718,7 +807,7 @@ function DeleteProjectDialog({
         name: `${project.code} · ${project.name}`,
       })}
       pending={remove.isPending}
-      error={describeFailure(t, remove.error)}
+      error={describeDeleteFailure(t, remove.error)}
       onConfirm={() => remove.mutate(project.id, { onSuccess: onClose })}
       onClose={onClose}
     />
@@ -740,7 +829,7 @@ function DeleteProductDialog({
     <DeleteDialog
       heading={t('projectsAndProducts.list.deleteProductHeading', { name: product.name })}
       pending={remove.isPending}
-      error={describeFailure(t, remove.error)}
+      error={describeDeleteFailure(t, remove.error)}
       onConfirm={() => remove.mutate(product.id, { onSuccess: onClose })}
       onClose={onClose}
     />

@@ -10,7 +10,15 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import CurrentUser, CurrentUserDependency, relationship_to, require
 from app.core.db import get_session
 from app.models import Project
-from app.schemas.project import ProjectChange, ProjectCreate, ProjectRead
+from app.schemas.project import (
+    InheritedParents,
+    InheritedProductRead,
+    InheritedProjectRead,
+    ProductRead,
+    ProjectChange,
+    ProjectCreate,
+    ProjectRead,
+)
 from app.services.authz import may_configure_the_board
 from app.services.meetings import today
 from app.services.projects import (
@@ -18,11 +26,13 @@ from app.services.projects import (
     change_project,
     delete_project,
     get_project,
+    list_inherited_parents,
     list_projects,
     past_end,
 )
 
 router = APIRouter(prefix="/teams/{team_id}/projects", tags=["projects"])
+inherited_router = APIRouter(prefix="/teams/{team_id}/inherited-parents", tags=["projects"])
 
 SessionDependency = Annotated[Session, Depends(get_session)]
 
@@ -112,3 +122,24 @@ def remove_project(
     require_board_configurer(session, current_user, team_id)
     delete_project(session, team_id, project_id, current_user.email)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@inherited_router.get("", response_model=InheritedParents)
+def get_inherited_parents(
+    team_id: uuid.UUID, session: SessionDependency, _: CurrentUserDependency
+) -> InheritedParents:
+    """Return the projects and products the board inherits a metric of, each with its team."""
+    on = today()
+    projects, products = list_inherited_parents(session, team_id)
+    return InheritedParents(
+        projects=[
+            InheritedProjectRead.model_validate({**_read(project, on).model_dump(), "team": team})
+            for project, team in projects
+        ],
+        products=[
+            InheritedProductRead.model_validate(
+                {**ProductRead.model_validate(product).model_dump(), "team": team}
+            )
+            for product, team in products
+        ],
+    )

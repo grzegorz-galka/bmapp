@@ -21,6 +21,18 @@ describe('metricSource', () => {
   it('a custom metric', () => {
     expect(metricSource({ project: null, product: null, derivation: null })).toBe('custom');
   });
+
+  it('An inherited metric', () => {
+    expect(metricSource({ project: null, product: null, derivation: null, inherited: true })).toBe(
+      'inherited',
+    );
+  });
+
+  it("An inherited project's metric", () => {
+    expect(
+      metricSource({ project: PROJECT, product: null, derivation: MEAN, inherited: true }),
+    ).toBe('inherited');
+  });
 });
 
 describe('metricLabel', () => {
