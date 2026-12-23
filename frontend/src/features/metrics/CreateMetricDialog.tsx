@@ -3,22 +3,27 @@
  * guided-metric-creation): where its number comes from, which metric type it
  * follows, if any, and then what is left. One request is sent at the end; the
  * steps only hold the draft, so going back and forth loses nothing.
+ *
+ * An inherited metric takes two: which of another team's metrics, then where
+ * it sits on this board (decision 11 of add-inherited-metrics). Its definition
+ * is its owning team's, so there is no type to choose and nothing to define.
  */
 import { useEffect, useReducer, useRef, type FormEvent } from 'react';
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import {
   DIRECTIONS,
   getMetrics,
+  type MetricInherit,
   type Direction,
   type Metric,
   type MetricCreate,
   type MetricGroup,
 } from '../../api/metrics';
-import type { MetricSource } from '../../api/metricLabel';
-import type { Member } from '../../api/teams';
-import { ApiError } from '../../api/teams';
+import { metricLabel, type MetricSource } from '../../api/metricLabel';
+import type { Member, Team } from '../../api/teams';
+import { ApiError, listTeams } from '../../api/teams';
 import { describeFieldFailure, describeOtherFailure } from '../../i18n/apiErrors';
 import { useFormat } from '../../i18n/format';
 import { Modal } from '../../components/Modal';
@@ -35,10 +40,10 @@ import {
   type DerivationDraft,
 } from './DerivationEditor';
 import { Choice } from './Choice';
-import { GroupSelect, HiddenSwitch, InheritedDefinition, OwnerSelect } from './MetricForm';
+import { GroupSelect, HiddenSwitch, OwnerSelect, TypeDefinition } from './MetricForm';
 import { describeDirection } from './display';
 import { prefillFromAggregate, prefillFromSources, type Prefill } from './prefill';
-import { metricsQueryKey, useAddMetric } from './useMetrics';
+import { metricsQueryKey, useAddMetric, useInheritMetric, useMetrics } from './useMetrics';
 import controls from '../../styles/controls.module.css';
 import teamStyles from '../teams/teams.module.css';
 import meetingStyles from '../meetings/meetings.module.css';
@@ -47,7 +52,16 @@ import own from './CreateMetricDialog.module.css';
 
 export type Step = 'source' | 'type' | 'details';
 const STEPS: readonly Step[] = ['source', 'type', 'details'];
-const SOURCES: readonly MetricSource[] = ['custom', 'project', 'product', 'derivation'];
+/** An inherited metric skips the type step. */
+const INHERITED_STEPS: readonly Step[] = ['source', 'details'];
+/** Inherited is offered last. */
+const SOURCES: readonly MetricSource[] = [
+  'custom',
+  'project',
+  'product',
+  'derivation',
+  'inherited',
+];
 
 /** The project or product the project's or product's own page creates for. */
 export type FixedSource =
@@ -67,6 +81,9 @@ interface State {
   source: MetricSource;
   projectId: string;
   productId: string;
+  /** The team an inherited metric comes from, and which of its metrics. */
+  inheritTeamId: string;
+  inheritMetricId: string;
   derivation: DerivationDraft;
   edited: Edited;
   group_id: string | null;
@@ -80,6 +97,8 @@ type Action =
   | { type: 'source'; source: MetricSource }
   | { type: 'project'; id: string }
   | { type: 'product'; id: string }
+  | { type: 'inheritTeam'; id: string }
+  | { type: 'inheritMetric'; id: string }
   | { type: 'derivation'; draft: DerivationDraft }
   | { type: 'edit'; edited: Edited }
   | { type: 'placement'; patch: Partial<Pick<State, 'group_id' | 'owner_employee_id' | 'hidden'>> }
@@ -94,6 +113,11 @@ function reduce(state: State, action: Action): State {
       return { ...state, projectId: action.id, held: false };
     case 'product':
       return { ...state, productId: action.id, held: false };
+    case 'inheritTeam':
+      // Another team's metrics are another list: what was chosen from the last one goes.
+      return { ...state, inheritTeamId: action.id, inheritMetricId: '', held: false };
+    case 'inheritMetric':
+      return { ...state, inheritMetricId: action.id, held: false };
     case 'derivation':
       return { ...state, derivation: action.draft, held: false };
     case 'edit':
@@ -114,6 +138,8 @@ function initial(fixedSource: FixedSource | undefined): State {
     source: fixedSource?.kind ?? 'custom',
     projectId: fixedSource?.kind === 'project' ? fixedSource.id : '',
     productId: fixedSource?.kind === 'product' ? fixedSource.id : '',
+    inheritTeamId: '',
+    inheritMetricId: '',
     derivation: NO_DERIVATION,
     edited: {},
     group_id: null,
@@ -127,7 +153,12 @@ function initial(fixedSource: FixedSource | undefined): State {
 
 /** The step that holds the field a rejection names (decision 2). */
 export function stepOf(field: string | null): Step {
-  if (field === 'project_id' || field === 'product_id' || field?.startsWith('derivation')) {
+  if (
+    field === 'project_id' ||
+    field === 'product_id' ||
+    field === 'metric_id' ||
+    field?.startsWith('derivation')
+  ) {
     return 'source';
   }
   if (field === 'metric_type_id') return 'type';
@@ -185,9 +216,33 @@ export function CreateMetricDialog({
   const format = useFormat();
   const here = useHere('metricSettings');
   const addMetric = useAddMetric(teamId);
+  const inheritMetric = useInheritMetric(teamId);
   const [state, dispatch] = useReducer(reduce, fixedSource, initial);
   const { step, source, derivation, edited } = state;
-  const error = addMetric.error;
+  const inheriting = source === 'inherited';
+  const saving = inheriting ? inheritMetric : addMetric;
+  const error = saving.error;
+
+  // Every team but the board's own, and of the one chosen, the metrics it owns that are
+  // active there and not on this board yet. The server refuses any other anyway.
+  // The teams list as `useTeams` reads it, under its key, but only once Inherited is chosen.
+  const teams = useQuery<Team[]>({ queryKey: ['teams'], queryFn: listTeams, enabled: inheriting });
+  const otherTeams = inheriting
+    ? teams.data?.filter((candidate) => candidate.id !== teamId)
+    : undefined;
+  const boardMetrics = useMetrics(teamId, inheriting);
+  const teamMetrics = useMetrics(state.inheritTeamId, inheriting && state.inheritTeamId !== '');
+  const inheritable =
+    boardMetrics.data &&
+    teamMetrics.data?.filter(
+      (candidate) =>
+        !candidate.inherited &&
+        !candidate.retired &&
+        !boardMetrics.data.some((placed) => placed.id === candidate.id),
+    );
+  // A choice no longer offered, as after a refusal re-reads the list, counts as none.
+  const inherited = inheritable?.find((candidate) => candidate.id === state.inheritMetricId);
+  const inheritTeam = teams.data?.find((candidate) => candidate.id === state.inheritTeamId);
 
   // Only active types are offered; a retired one cannot be chosen.
   const catalogue = useMetricTypes();
@@ -246,6 +301,7 @@ export function CreateMetricDialog({
   }, [step]);
 
   function sourceComplete(): boolean {
+    if (inheriting) return inherited !== undefined;
     if (source === 'project') return state.projectId !== '';
     if (source === 'product') return state.productId !== '';
     if (source === 'derivation') {
@@ -281,7 +337,11 @@ export function CreateMetricDialog({
         dispatch({ type: 'hold' });
         return;
       }
-      dispatch({ type: 'goto', step: 'type' });
+      dispatch({ type: 'goto', step: inheriting ? 'details' : 'type' });
+      return;
+    }
+    if (inheriting) {
+      inherit();
       return;
     }
     if (step === 'type') {
@@ -306,16 +366,39 @@ export function CreateMetricDialog({
     });
   }
 
+  function inherit() {
+    const body: MetricInherit = {
+      metric_id: state.inheritMetricId,
+      group_id: state.group_id,
+      owner_employee_id: state.owner_employee_id,
+      hidden: state.hidden,
+    };
+    inheritMetric.mutate(body, {
+      onSuccess: onClose,
+      onError: (failure) => {
+        const field = failure instanceof ApiError ? (failure.errors[0]?.field ?? null) : null;
+        dispatch({ type: 'goto', step: stepOf(field) });
+        // A metric retired or inherited meanwhile is read again, so it is no longer offered.
+        if (field === 'metric_id') {
+          void teamMetrics.refetch();
+          void boardMetrics.refetch();
+        }
+      },
+    });
+  }
+
   const allFields = [
     'project_id',
     'product_id',
+    'metric_id',
     'metric_type_id',
     ...DETAIL_FIELDS,
     ...derivationFields(derivation),
   ];
   const otherError = describeOtherFailure(t, error, allFields);
   const fieldError = (field: string) => describeFieldFailure(t, error, field);
-  const position = STEPS.indexOf(step) + 1;
+  const position = (inheriting ? INHERITED_STEPS : STEPS).indexOf(step) + 1;
+  const stepName = t(`createMetric.step_${step}`);
 
   return (
     <Modal labelledBy="new-metric-heading" onClose={onClose}>
@@ -327,7 +410,9 @@ export function CreateMetricDialog({
           {t('metrics.create')}
         </h2>
         <p ref={heading} tabIndex={-1} className={own.step}>
-          {t('createMetric.step', { step: position, name: t(`createMetric.step_${step}`) })}
+          {inheriting
+            ? t('createMetric.stepOfTwo', { step: position, name: stepName })
+            : t('createMetric.step', { step: position, name: stepName })}
         </p>
         <form className={teamStyles.form} onSubmit={handleSubmit} noValidate>
           {step !== 'source' && (
@@ -337,25 +422,32 @@ export function CreateMetricDialog({
           )}
           {step === 'source' && sourceStep()}
           {step === 'type' && typeStep()}
-          {step === 'details' && detailsStep()}
+          {step === 'details' && (inheriting ? inheritedDetailsStep() : detailsStep())}
           <span className={`${teamStyles.actions} ${own.line}`}>
             {step !== 'source' && !(step === 'type' && fixedSource) && (
               <button
                 type="button"
                 className={controls.button}
                 onClick={() =>
-                  dispatch({ type: 'goto', step: step === 'details' ? 'type' : 'source' })
+                  dispatch({
+                    type: 'goto',
+                    step: step === 'details' && !inheriting ? 'type' : 'source',
+                  })
                 }
               >
                 {t('createMetric.back')}
               </button>
             )}
-            <button type="submit" className={controls.default} disabled={addMetric.isPending}>
+            <button type="submit" className={controls.default} disabled={saving.isPending}>
               {step !== 'details'
                 ? t('createMetric.next')
-                : addMetric.isPending
-                  ? t('metrics.adding')
-                  : t('metrics.add')}
+                : inheriting
+                  ? inheritMetric.isPending
+                    ? t('createMetric.inheriting')
+                    : t('createMetric.inherit')
+                  : addMetric.isPending
+                    ? t('metrics.adding')
+                    : t('metrics.add')}
             </button>
             <button type="button" className={controls.button} onClick={onClose}>
               {t('metrics.cancel')}
@@ -390,6 +482,7 @@ export function CreateMetricDialog({
     if (source === 'derivation' && derivation.kind) {
       return t('createMetric.summary_derivation', { kind: t(`metrics.kind_${derivation.kind}`) });
     }
+    if (inheriting) return t('createMetric.summary_inherited', { team: inheritTeam?.name ?? '' });
     return t('createMetric.summary_custom');
   }
 
@@ -476,6 +569,141 @@ export function CreateMetricDialog({
               )}
           </>
         )}
+        {inheriting && inheritedChoice()}
+      </>
+    );
+  }
+
+  /** The team an inherited metric comes from, then which of its metrics. */
+  function inheritedChoice() {
+    const teamMessage =
+      state.held && state.inheritTeamId === '' ? t('createMetric.teamRequired') : undefined;
+    const metricMessage =
+      fieldError('metric_id') ??
+      (state.held && state.inheritTeamId !== '' && !inherited
+        ? t('createMetric.metricRequired')
+        : undefined);
+    return (
+      <>
+        <div className={`${teamStyles.field} ${own.line}`}>
+          {teams.isError ? (
+            <p role="alert" className={teamStyles.error}>
+              {t('createMetric.teamsLoadFailed')}
+            </p>
+          ) : otherTeams === undefined ? (
+            <p className={styles.hint}>{t('createMetric.teamsLoading')}</p>
+          ) : (
+            <>
+              <label className={teamStyles.label} htmlFor="new-metric-inherit-team">
+                {t('createMetric.inheritedTeamLabel')}
+              </label>
+              <select
+                id="new-metric-inherit-team"
+                className={meetingStyles.select}
+                value={state.inheritTeamId}
+                aria-invalid={teamMessage !== undefined}
+                onChange={(event) => dispatch({ type: 'inheritTeam', id: event.target.value })}
+              >
+                <option value="">{t('createMetric.chooseTeam')}</option>
+                {otherTeams.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.name}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+          {teamMessage && (
+            <p role="alert" className={teamStyles.error}>
+              {teamMessage}
+            </p>
+          )}
+        </div>
+        {state.inheritTeamId !== '' && (
+          <div className={`${teamStyles.field} ${own.line}`}>
+            {teamMetrics.isError || boardMetrics.isError ? (
+              <p role="alert" className={teamStyles.error}>
+                {t('createMetric.inheritableLoadFailed')}
+              </p>
+            ) : inheritable === undefined ? (
+              <p className={styles.hint}>{t('createMetric.inheritableLoading')}</p>
+            ) : inheritable.length === 0 ? (
+              <p className={styles.hint}>{t('createMetric.noInheritable')}</p>
+            ) : (
+              <>
+                <label className={teamStyles.label} htmlFor="new-metric-inherit-metric">
+                  {t('createMetric.inheritedMetricLabel')}
+                </label>
+                <select
+                  id="new-metric-inherit-metric"
+                  className={meetingStyles.select}
+                  value={inherited?.id ?? ''}
+                  aria-invalid={metricMessage !== undefined}
+                  onChange={(event) => dispatch({ type: 'inheritMetric', id: event.target.value })}
+                >
+                  <option value="">{t('createMetric.chooseMetric')}</option>
+                  {inheritable.map((candidate) => (
+                    <option key={candidate.id} value={candidate.id}>
+                      {metricLabel(candidate)}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+            {metricMessage && (
+              <p role="alert" className={teamStyles.error}>
+                {metricMessage}
+              </p>
+            )}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  /** Where the inherited metric sits on this board; its definition is shown, not asked. */
+  function inheritedDetailsStep() {
+    const team = inherited?.team.name ?? inheritTeam?.name ?? '';
+    return (
+      <>
+        {inherited && (
+          <div className={own.line}>
+            <p>{t('createMetric.inheritedSummary', { metric: metricLabel(inherited), team })}</p>
+            <p className={styles.hint}>
+              {[describeDirection(t, inherited.direction), inherited.unit]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+            <p className={styles.hint}>{t('createMetric.inheritedDefinition', { team })}</p>
+          </div>
+        )}
+        {placementFields()}
+      </>
+    );
+  }
+
+  function placementFields() {
+    return (
+      <>
+        <GroupSelect
+          id="new-metric-group"
+          value={state.group_id}
+          onChange={(group) => dispatch({ type: 'placement', patch: { group_id: group } })}
+          groups={groups}
+          error={fieldError('group_id')}
+        />
+        <OwnerSelect
+          id="new-metric-owner"
+          value={state.owner_employee_id}
+          onChange={(owner) => dispatch({ type: 'placement', patch: { owner_employee_id: owner } })}
+          members={members}
+          error={fieldError('owner_employee_id')}
+        />
+        <HiddenSwitch
+          id="new-metric-hidden"
+          checked={state.hidden}
+          onChange={(hidden) => dispatch({ type: 'placement', patch: { hidden } })}
+        />
       </>
     );
   }
@@ -523,9 +751,7 @@ export function CreateMetricDialog({
             ))}
           </>
         )}
-        {type && (
-          <InheritedDefinition id="new-metric-type-definition" inherited={type} meanings={type} />
-        )}
+        {type && <TypeDefinition id="new-metric-type-definition" fromType={type} meanings={type} />}
         {typeError && (
           <p role="alert" className={teamStyles.error}>
             {typeError}
@@ -562,7 +788,7 @@ export function CreateMetricDialog({
           )}
         </div>
         {type ? (
-          <InheritedDefinition id="new-metric-inherited" inherited={type} meanings={type} />
+          <TypeDefinition id="new-metric-from-type" fromType={type} meanings={type} />
         ) : (
           <>
             {prefilled && (
@@ -645,25 +871,7 @@ export function CreateMetricDialog({
             </div>
           </>
         )}
-        <GroupSelect
-          id="new-metric-group"
-          value={state.group_id}
-          onChange={(group) => dispatch({ type: 'placement', patch: { group_id: group } })}
-          groups={groups}
-          error={fieldError('group_id')}
-        />
-        <OwnerSelect
-          id="new-metric-owner"
-          value={state.owner_employee_id}
-          onChange={(owner) => dispatch({ type: 'placement', patch: { owner_employee_id: owner } })}
-          members={members}
-          error={fieldError('owner_employee_id')}
-        />
-        <HiddenSwitch
-          id="new-metric-hidden"
-          checked={state.hidden}
-          onChange={(hidden) => dispatch({ type: 'placement', patch: { hidden } })}
-        />
+        {placementFields()}
       </>
     );
   }

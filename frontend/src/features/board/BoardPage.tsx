@@ -23,7 +23,13 @@ import { organizationToday } from './organizationDate';
 import { ReadinessPanel, showsReadiness } from './ReadinessPanel';
 import { RecordingView, type RecordingMode } from './RecordingView';
 import { Sparkline } from './Sparkline';
-import { ChangeIndicator, RagChangeIndicator, TileBadge } from './TileMarks';
+import {
+  ChangeIndicator,
+  FallbackMark,
+  RagChangeIndicator,
+  ReadAtLine,
+  TileBadge,
+} from './TileMarks';
 import { useBoard } from './useBoard';
 import { PulseView } from './pulse/PulseView';
 import { usePulse } from './pulse/usePulse';
@@ -530,16 +536,24 @@ function Tile({
   const { metric } = entry;
   const rag = metric.value_domain === 'rag';
   const label = metricLabel(metric);
+  // An inherited metric the owning team has recorded nothing for this week:
+  // no number and no colour, rather than one of an earlier week.
+  const noData = metric.inherited && entry.value === null && entry.rag === null;
+  const shown: BoardMetric = noData ? { ...entry, status: 'no_data' } : entry;
+  const readAt = metric.inherited && !noData ? entry.read_at : null;
 
   return (
-    <li className={styles.tile} data-status={entry.status}>
+    <li className={styles.tile} data-status={shown.status}>
       <div className={styles.tileHead}>
         <div className={styles.tileTitle}>
           <h3 className={styles.tileName}>{label}</h3>
         </div>
-        <TileBadge entry={entry} />
+        <TileBadge entry={shown} />
       </div>
-      <p className={styles.tileValue}>{describeValue(t, format, metric, entry)}</p>
+      <p className={styles.tileValue}>
+        {noData ? t('inherited.noData') : describeValue(t, format, metric, entry)}
+      </p>
+      {readAt && <ReadAtLine team={metric.team.name} date={readAt.date} />}
       <p className={styles.indicators}>
         {rag ? (
           <>
@@ -574,6 +588,7 @@ function Tile({
         )}
       </p>
       {entry.comment && <p className={styles.tileComment}>{entry.comment}</p>}
+      <FallbackMark fallback={entry.fallback} />
       <Sparkline name={label} points={entry.sparkline} />
       <button
         type="button"

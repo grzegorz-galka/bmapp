@@ -224,3 +224,31 @@ class ProductRead(BaseModel):
     owner: PersonRead
     jira_url: str | None
     active: bool
+
+
+class OwningTeamRead(BaseModel):
+    """The team that owns an inherited project or product."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+
+
+class InheritedProjectRead(ProjectRead):
+    """A project of another team, one of whose metrics the board inherits."""
+
+    team: OwningTeamRead
+
+
+class InheritedProductRead(ProductRead):
+    """A product of another team, one of whose metrics the board inherits."""
+
+    team: OwningTeamRead
+
+
+class InheritedParents(BaseModel):
+    """The projects and products a board inherits a metric of, each once, apart from its own."""
+
+    projects: list[InheritedProjectRead]
+    products: list[InheritedProductRead]

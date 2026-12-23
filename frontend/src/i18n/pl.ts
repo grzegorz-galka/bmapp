@@ -703,6 +703,39 @@ export const pl: Translations = {
     product: 'Produkt {{name}}',
     derivation: 'Wyliczany',
     custom: 'Własny',
+    inherited: 'Dziedziczony z {{team}}',
+    inheritedProject: 'Dziedziczony z {{team}}, projekt {{code}}',
+    inheritedProduct: 'Dziedziczony z {{team}}, produkt {{name}}',
+  },
+  inherited: {
+    // A metric another team owns, placed read-only on this board.
+    from: 'Dziedziczony z {{team}}',
+    settingsNote:
+      'Zmienia się go i wprowadza jego wartości na tablicy zespołu {{team}}. Tutaj ustalasz jego grupę, właściciela i to, czy jest ukryty.',
+    stop: 'Przestań dziedziczyć',
+    stopLabel: 'Przestań dziedziczyć: {{name}}',
+    stopHeading: 'Przestać dziedziczyć „{{name}}”?',
+    stopBody:
+      'Wskaźnik zniknie z tej tablicy. Pozostanie na tablicy zespołu {{team}} razem z wartościami i progami, a ta tablica może go znów dziedziczyć.',
+    stopConfirm: 'Przestań dziedziczyć',
+    stopping: 'Kończenie dziedziczenia…',
+    cancel: 'Anuluj',
+    // The tile: the owning team’s meeting that week, or nothing to show.
+    noData: 'Brak danych',
+    readAt: 'Z {{date}}',
+    readAtLabel: 'Ze spotkania zespołu {{team}} {{date}}',
+    readAtColumn: 'Spotkanie zespołu {{team}}',
+    recordedBy: 'Wprowadza {{team}}',
+    // An aggregate that read an inherited source in the ISO week before.
+    fallbackTitle: 'Używa wartości z poprzedniego tygodnia',
+    fallbackTitleSeveral: 'Używa wartości z poprzedniego tygodnia',
+    fallbackEntry: '{{metric}} zespołu {{team}}, z {{date}}',
+    fallbackLabel: 'Używa wartości z poprzedniego tygodnia: {{name}}',
+    fallbackNote:
+      'Jedno ze źródeł nie ma wartości w tym tygodniu, więc użyto jego wartości z poprzedniego tygodnia. Zapisuje się to razem z liczbą.',
+    fallbackNoteSeveral:
+      'Niektóre źródła nie mają wartości w tym tygodniu, więc użyto ich wartości z poprzedniego tygodnia. Zapisuje się to razem z liczbą.',
+    gapOfTeam: '{{name}} ({{team}})',
   },
   metricTypes: {
     heading: 'Typy wskaźników',
@@ -765,6 +798,28 @@ export const pl: Translations = {
     directionRequired: 'Wybierz kierunek.',
     back: 'Wstecz',
     next: 'Dalej',
+    // Another team’s metric placed on this board: source, then details.
+    stepOfTwo: 'Krok {{step}} z 2: {{name}}',
+    source_inherited: 'Dziedziczony',
+    sourceHint_inherited:
+      'Wskaźnik innego zespołu, wprowadzany na tablicy tego zespołu i tutaj tylko do odczytu.',
+    inheritedTeamLabel: 'Zespół, z którego pochodzi',
+    inheritedMetricLabel: 'Wskaźnik tego zespołu',
+    chooseTeam: 'Wybierz zespół',
+    chooseMetric: 'Wybierz wskaźnik',
+    teamRequired: 'Wybierz zespół.',
+    metricRequired: 'Wybierz wskaźnik.',
+    noInheritable: 'Ten zespół nie ma wskaźnika, który ta tablica mogłaby dziedziczyć.',
+    teamsLoading: 'Wczytywanie zespołów…',
+    teamsLoadFailed: 'Nie udało się wczytać zespołów.',
+    inheritableLoading: 'Wczytywanie wskaźników zespołu…',
+    inheritableLoadFailed: 'Nie udało się wczytać wskaźników zespołu.',
+    summary_inherited: 'Dziedziczony z {{team}}',
+    inheritedSummary: 'Dziedziczy „{{metric}}” z {{team}}.',
+    inheritedDefinition:
+      'Jego definicję, progi i wartości prowadzi zespół {{team}}. Ta tablica ustala tylko jego grupę, właściciela i to, czy jest ukryty.',
+    inherit: 'Dodaj wskaźnik dziedziczony',
+    inheriting: 'Dodawanie…',
   },
   pulse: {
     // "Pulse check" stays in English, as the team calls it (design.md, Strings).
@@ -896,6 +951,15 @@ export const pl: Translations = {
       deleteWarning:
         'Jego wskaźniki i ich wersje progów zostaną usunięte razem z nim. Gdy dla któregokolwiek z nich zapisano wartość, nie można go usunąć; oznacz go wtedy jako nieaktywny.',
       deleting: 'Usuwanie…',
+      // Other teams’ projects and products the board inherits a metric of.
+      inheritedHeading: 'Dziedziczone',
+      inheritedHint:
+        'Projekty i produkty innych zespołów, których wskaźniki dziedziczy ta tablica.',
+      inheritedProjectsLabel: 'Dziedziczone projekty',
+      inheritedProductsLabel: 'Dziedziczone produkty',
+      ownedByTeam: 'Zespół: {{team}}',
+      inheritedElsewhere:
+        'Tablica innego zespołu dziedziczy jeden z jego wskaźników, więc nie można go usunąć. Zamiast tego oznacz go jako nieaktywny.',
     },
     detail: {
       jiraLink: 'Tablica w Jirze',
@@ -1075,5 +1139,14 @@ export const pl: Translations = {
     'metric_value.wrong_domain': 'Ten wskaźnik nie przyjmuje takiej wartości.',
     'derivation.rag_metric': 'Wskaźnik RAG nie może być wyliczany.',
     'derivation_source.rag_metric': 'Wskaźnik RAG nie ma liczby, z której można wyliczać.',
+    'metric.inherited':
+      'Ten wskaźnik jest dziedziczony: zmienia się go i wprowadza jego wartości na tablicy jego zespołu.',
+    'metric.inherited_elsewhere':
+      'Tablica innego zespołu dziedziczy ten wskaźnik. Wycofaj go zamiast usuwać.',
+    'metric_inherit.own_team': 'To własny wskaźnik tej tablicy, więc nie można go dziedziczyć.',
+    'metric_inherit.duplicate': 'Ten wskaźnik jest już na tej tablicy.',
+    'metric_inherit.retired': 'Ten wskaźnik jest wycofany na tablicy swojego zespołu.',
+    'metric_value.fallback_invalid':
+      'Źródła zmieniły się od wyliczenia liczby. Wylicz ją ponownie.',
   },
 };

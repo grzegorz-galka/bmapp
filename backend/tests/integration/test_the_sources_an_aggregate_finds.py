@@ -16,7 +16,13 @@ from tests.integration.aggregates_api import (
 )
 from tests.integration.meetings_api import open_meeting
 from tests.integration.metric_types_api import add_linked_metric, detach, rag_status_type
-from tests.integration.metrics_api import board_of, freeze_today, metrics_of
+from tests.integration.metrics_api import (
+    board_of,
+    freeze_today,
+    inherit,
+    metrics_of,
+    owning_and_inheriting,
+)
 from tests.integration.project_metrics_api import change_metric, set_active
 from tests.integration.projects_api import add_product, add_project
 from tests.integration.teams_api import register
@@ -132,10 +138,15 @@ def test_a_project_without_a_metric_of_the_type(client: TestClient, team: str) -
         {
             "project": {"id": bare, "code": "PRJ-050", "name": "Billing rewrite", "active": True},
             "product": None,
+            "team": {"id": team, "name": "Platform"},
         }
     ]
     assert over_products["derivation"]["aggregate"]["without_metric"] == [
-        {"project": None, "product": {"id": product, "name": "Customer portal", "active": True}}
+        {
+            "project": None,
+            "product": {"id": product, "name": "Customer portal", "active": True},
+            "team": {"id": team, "name": "Platform"},
+        }
     ]
 
 
@@ -180,3 +191,110 @@ def test_aggregates_add_a_fixed_number_of_statements(
         add_project(client, team, code=f"PRJ-10{index}")
 
     assert cost() == with_one == (board + 2, settings + 2)
+
+
+@pytest.fixture
+def boards(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
+    """CKI-P, whose projects' metrics Zarząd inherits; today is Monday the 12th."""
+    freeze_today(monkeypatch)
+    return owning_and_inheriting(client)
+
+
+def test_an_inherited_projects_metric_counts(client: TestClient, boards: tuple[str, str]) -> None:
+    """Scenario: An inherited project's metric counts. Named with its owning team."""
+    ckip, zarzad = boards
+    rag = rag_status_type(client)["id"]
+    for code in ("PRJ-050", "PRJ-010"):
+        project_metric(client, zarzad, code, rag, "RAG Status")
+    _, inherited = project_metric(client, ckip, "PRJ-042", rag, "RAG Status")
+    project_metric(client, ckip, "PRJ-043", rag, "RAG Status")
+    inherit(client, zarzad, inherited)
+
+    red = aggregate_metric(client, zarzad, "colour_percentage", rag, colour="red")
+
+    derivation = read_metric(client, zarzad, red["id"])["derivation"]
+    assert [
+        (code, s["team"]["name"])
+        for (code, _), s in zip(found(derivation), derivation["sources"], strict=True)
+    ] == [
+        ("PRJ-010", "Zarząd"),
+        ("PRJ-042", "CKI-P"),
+        ("PRJ-050", "Zarząd"),
+    ]
+    assert gaps(derivation) == []
+
+
+def test_an_inherited_project_without_a_metric_of_the_type(
+    client: TestClient, boards: tuple[str, str]
+) -> None:
+    """Scenario: An inherited project without a metric of the type."""
+    ckip, zarzad = boards
+    rag = rag_status_type(client)["id"]
+    project, budget = project_metric(
+        client, ckip, "PRJ-042", budget_type(client), "Budget consumed"
+    )
+    inherit(client, zarzad, budget)
+
+    red = aggregate_metric(client, zarzad, "colour_percentage", rag, colour="red")
+
+    assert found(red["derivation"]) == []
+    [gap] = red["derivation"]["aggregate"]["without_metric"]
+    assert (gap["project"]["id"], gap["project"]["code"]) == (project, "PRJ-042")
+    assert gap["team"] == {"id": ckip, "name": "CKI-P"}
+
+
+def test_an_inherited_metric_retired_by_its_owning_team_drops_out(
+    client: TestClient, boards: tuple[str, str]
+) -> None:
+    """Scenario: An inherited metric retired by its owning team drops out."""
+    ckip, zarzad = boards
+    rag = rag_status_type(client)["id"]
+    project_metric(client, zarzad, "PRJ-050", rag, "RAG Status")
+    _, inherited = project_metric(client, ckip, "PRJ-042", rag, "RAG Status")
+    inherit(client, zarzad, inherited)
+    red = aggregate_metric(client, zarzad, "colour_percentage", rag, colour="red")["id"]
+
+    change_metric(client, ckip, inherited, retired=True)
+
+    derivation = read_metric(client, zarzad, red)["derivation"]
+    assert found(derivation) == [("PRJ-050", "RAG Status")]
+    assert gaps(derivation) == ["PRJ-042"]
+
+
+def test_inherited_sources_and_aggregates_add_a_fixed_number_of_statements(
+    client: TestClient, session: Session, boards: tuple[str, str]
+) -> None:
+    """Not a scenario: aggregates of three teams find their sources in the same two statements.
+
+    The board reads one more statement for any inherited metric at all, and
+    one for the owning teams' meetings, whatever their number.
+    """
+    ckip, zarzad = boards
+    bpw = str(register(client, "BPW", "lead.bpw@pse.pl")["id"])
+    budget, rag = budget_type(client), rag_status_type(client)["id"]
+    meeting = open_meeting(client, zarzad, "2026-10-14")["id"]
+    aggregate_metric(client, zarzad, "sum", budget, name="One")
+    inherit(client, zarzad, project_metric(client, ckip, "PRJ-001", budget)[1])
+
+    def cost() -> tuple[int, int]:
+        costs = []
+        for read in (
+            lambda: board_of(client, zarzad, meeting),
+            lambda: metrics_of(client, zarzad),
+        ):
+            session.expunge_all()
+            costs.append(statements(session, read))
+        return costs[0], costs[1]
+
+    with_one = cost()
+    for index, team in enumerate((ckip, bpw)):
+        inherit(
+            client, zarzad, aggregate_metric(client, team, "colour_count", rag, colour="red")["id"]
+        )
+        inherit(
+            client, zarzad, project_metric(client, team, f"PRJ-01{index}", rag, "RAG Status")[1]
+        )
+        inherit(client, zarzad, product_metric(client, team, f"Product {index}", budget)[1])
+
+    assert len(metrics_of(client, zarzad)) == 8
+    assert cost() == with_one

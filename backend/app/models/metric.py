@@ -159,10 +159,11 @@ class MetricType(Base):
 class Metric(Base):
     """A named thing a team measures: the definition, without where its board shows it.
 
-    Every metric belongs to one team and has exactly one placement, on that
-    team's board, where its group, owner, hiding and retirement live. A
-    metric linked to a metric type takes its unit, decimals, direction and
-    threshold versions from the type until it is detached.
+    Every metric belongs to one team, its owning team, and is placed on that
+    team's board, where its group, owner, hiding and retirement live. Other
+    boards may inherit it, each through a placement of its own. A metric
+    linked to a metric type takes its unit, decimals, direction and threshold
+    versions from the type until it is detached.
     """
 
     __tablename__ = "metrics"
@@ -320,6 +321,9 @@ class Metric(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
+    #: The owning team, joined so that every read can name it at no statement
+    #: of its own. View-only: a metric never changes team.
+    team: Mapped[Team] = relationship(viewonly=True, lazy="joined", innerjoin=True)
     # The database removes the placements with the metric; the ORM need not
     # load them first.
     placements: Mapped[list[BoardMetric]] = relationship(
@@ -407,10 +411,14 @@ class DerivationSourceRef:
 
 @dataclass(frozen=True, slots=True)
 class AggregateGap:
-    """An active project or product with no metric of an aggregate's type: one of the two."""
+    """An active project or product with no metric of an aggregate's type: one of the two.
+
+    `team` owns it: the aggregate's own, or another whose metric the board inherits.
+    """
 
     project: Project | None
     product: Product | None
+    team: Team
 
 
 @dataclass(frozen=True, slots=True)
@@ -563,6 +571,11 @@ class BoardMetric(Base):
         return self.metric_id
 
     @property
+    def team(self) -> Team:
+        """The team that owns the metric, which is not the board's when it is inherited."""
+        return self.metric.team
+
+    @property
     def name(self) -> str:
         return self.metric.name
 
@@ -595,17 +608,36 @@ class BoardMetric(Base):
         return self.metric.product
 
     @property
+    def inherited(self) -> bool:
+        """Whether this board only inherits the metric from the team that owns it.
+
+        Read from the two teams, never stored, so it cannot disagree with them.
+        The Python twin of `app.services.metrics.own_placement()`, negated.
+        """
+        return self.team_id != self.metric.team_id
+
+    @property
     def retired(self) -> bool:
-        """Retired on this board, or by its inactive project or product.
+        """Retired on this board, on its owning team's, or by its inactive project or product.
 
         A metric of an inactive project or product is retired while it stays
         inactive, without touching `retired_on_board`: reactivating then
-        restores what the placement says. The Python twin of
+        restores what the placement says. An inherited placement is never
+        retired on its own board; its owning team's placement decides, read
+        only for an inherited one. The Python twin of
         `app.services.metrics.active_placement()`.
         """
         metric = self.metric
         return (
             self.retired_on_board
+            or (
+                self.inherited
+                and any(
+                    placement.retired_on_board
+                    for placement in metric.placements
+                    if placement.team_id == metric.team_id
+                )
+            )
             or (metric.project is not None and not metric.project.active)
             or (metric.product is not None and not metric.product.active)
         )
@@ -772,6 +804,48 @@ class MetricValue(Base):
     @property
     def recorded_by_display_name(self) -> str:
         return _named(self.recorded_by_email, self.recorded_by)
+
+
+class MetricValueFallback(Base):
+    """A source an aggregate's saved number read in the ISO week before, for lack of one.
+
+    One row per inherited source that fell back, beside the value it belongs
+    to and removed with it. Names and dates are resolved when read, by key,
+    so a rename never leaves a stale warning. The source's metric or meeting
+    may still be deleted, its value cleared first: the warning goes with it,
+    since another board's saved number must not stop the owning team.
+    """
+
+    __tablename__ = "metric_value_fallbacks"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["metric_id", "meeting_id"],
+            ["metric_values.metric_id", "metric_values.meeting_id"],
+            ondelete="CASCADE",
+            name="fk_metric_value_fallbacks_value",
+        ),
+        Index("ix_metric_value_fallbacks_source_metric_id", "source_metric_id"),
+        Index("ix_metric_value_fallbacks_source_meeting_id", "source_meeting_id"),
+    )
+
+    #: The aggregate and the meeting its number is recorded at.
+    metric_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    meeting_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    #: The inherited source, and its owning team's meeting it was read at.
+    source_metric_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "metrics.id", ondelete="CASCADE", name="fk_metric_value_fallbacks_source_metric"
+        ),
+        primary_key=True,
+    )
+    source_meeting_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "meetings.id", ondelete="CASCADE", name="fk_metric_value_fallbacks_source_meeting"
+        ),
+        nullable=False,
+    )
 
 
 class MetricValueCorrection(Base):

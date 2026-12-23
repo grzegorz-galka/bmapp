@@ -11,18 +11,21 @@ import {
   getMetrics,
   getThresholds,
   getTrend,
+  inheritMetric,
   putMetricLayout,
   renameMetricGroup,
   type Metric,
   type MetricChange,
   type MetricCreate,
   type MetricGroup,
+  type MetricInherit,
   type MetricLayout,
   type MetricTrend,
   type Threshold,
   type ThresholdCreate,
 } from '../../api/metrics';
 import { METRIC_TYPES_QUERY_KEY } from '../metricTypes/useMetricTypes';
+import { inheritedParentsQueryKey } from '../projectsAndProducts/useProjectsAndProducts';
 import { applyLayout } from './layout';
 
 /*
@@ -102,6 +105,20 @@ export function useAddMetric(teamId: string) {
   return useLinkingMutation(teamId, (metric: MetricCreate) => addMetric(teamId, metric));
 }
 
+/** Place another team's metric on this board, read-only. */
+export function useInheritMetric(teamId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MetricInherit) => inheritMetric(teamId, body),
+    // Inheriting a project's or product's metric brings it onto the projects page.
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: metricsQueryKey(teamId) }),
+        queryClient.invalidateQueries({ queryKey: inheritedParentsQueryKey(teamId) }),
+      ]),
+  });
+}
+
 /** Detach a metric from its type: it keeps the type's thresholds as its own. */
 export function useDetachMetric(teamId: string) {
   return useLinkingMutation(teamId, (metricId: string) => detachMetric(teamId, metricId));
@@ -115,8 +132,18 @@ export function useChangeMetric(teamId: string) {
   );
 }
 
+/** Deletes an own metric, or stops inheriting one, which can take its project off the projects page. */
 export function useDeleteMetric(teamId: string) {
-  return useLinkingMutation(teamId, (metricId: string) => deleteMetric(teamId, metricId));
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (metricId: string) => deleteMetric(teamId, metricId),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: metricsQueryKey(teamId) }),
+        queryClient.invalidateQueries({ queryKey: METRIC_TYPES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: inheritedParentsQueryKey(teamId) }),
+      ]),
+  });
 }
 
 export function useAddThreshold(teamId: string) {

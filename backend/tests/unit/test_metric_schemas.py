@@ -278,6 +278,8 @@ def _definition(**fields: Any) -> dict[str, Any]:
     return {
         "id": "00000000-0000-0000-0000-000000000001",
         "team_id": "00000000-0000-0000-0000-000000000002",
+        "team": {"id": "00000000-0000-0000-0000-000000000002", "name": "Platform"},
+        "inherited": False,
         "name": "Revenue",
         "unit": "",
         "decimals": 0,
@@ -364,7 +366,9 @@ def test_an_aggregate_reads_with_its_type_and_its_gaps() -> None:
         "scope": "projects",
         "metric_type": {"id": TYPE, "name": "RAG Status", "value_domain": "rag"},
         "colour": "red",
-        "without_metric": [{"project": project, "product": None}],
+        "without_metric": [
+            {"project": project, "product": None, "team": {"id": TEAM, "name": "CKI-P"}}
+        ],
     }
     derivation = {"kind": "colour_count", "sources": [], "aggregate": aggregate}
 
@@ -797,3 +801,21 @@ def test_the_three_properties_must_all_be_sent() -> None:
 
 def test_a_blank_reason_reads_as_none() -> None:
     assert MetricValueWrite(**_value(reason="  ")).reason is None
+
+
+def test_a_write_without_fallbacks_carries_none() -> None:
+    assert MetricValueWrite(**_value()).fallback == []
+
+
+def test_a_fallback_names_a_source_and_its_meeting() -> None:
+    write = MetricValueWrite(**_value(fallback=[{"metric_id": SOURCE_A, "meeting_id": SOURCE_B}]))
+
+    [fallback] = write.fallback
+    assert (str(fallback.metric_id), str(fallback.meeting_id)) == (SOURCE_A, SOURCE_B)
+
+
+def test_a_fallback_without_its_meeting() -> None:
+    assert _published_code(MetricValueWrite, **_value(fallback=[{"metric_id": SOURCE_A}])) == (
+        ("fallback", 0, "meeting_id"),
+        "request.invalid_field",
+    )

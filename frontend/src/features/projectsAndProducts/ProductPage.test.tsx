@@ -57,6 +57,8 @@ const TYPES = [
 const NPS: Metric = {
   id: 'metric-nps',
   team_id: TEAM_ID,
+  team: { id: TEAM_ID, name: TEAM.name },
+  inherited: false,
   metric_type: { id: 'type-nps', name: 'NPS', ...NO_MEANINGS },
   name: 'NPS',
   unit: '',

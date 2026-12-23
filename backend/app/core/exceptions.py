@@ -353,13 +353,88 @@ class MetricDirectionImmutableError(DomainError):
 
 
 class MetricNotFoundError(DomainError):
-    """Raised when a metric identifier names no metric of the team in the path."""
+    """Raised when a metric identifier names no metric of the team in the path.
+
+    Or, when inheriting, no metric at all; reported against `metric_id` then.
+    """
 
     status_code = 404
     code = "metric.not_found"
 
+    def __init__(self, metric_id: object, field: str | None = None) -> None:
+        super().__init__(f"There is no metric with the identifier {metric_id} here.", field)
+
+
+class MetricInheritedError(DomainError):
+    """Raised when a board that only inherits a metric changes it or records its values.
+
+    Every such write is decided on the owning team's board. A rule about the
+    metric, not the person - an administrator is refused too - so 409 rather
+    than `auth.forbidden`. Reported against the offending field of a change,
+    or none.
+    """
+
+    status_code = 409
+    code = "metric.inherited"
+
+    def __init__(self, metric_id: object, field: str | None = None) -> None:
+        super().__init__(
+            f"Metric {metric_id} is inherited; it is changed and recorded on its owning "
+            "team's board.",
+            field,
+        )
+
+
+class MetricInheritedElsewhereError(DomainError):
+    """Raised when a metric, project or product is deleted while another board inherits it.
+
+    For a project or product, while another board inherits one of its
+    metrics. Retiring, or making the project or product inactive, stays open.
+    """
+
+    status_code = 409
+    code = "metric.inherited_elsewhere"
+
+    def __init__(self, owner_id: object) -> None:
+        super().__init__(
+            f"Another team's board inherits a metric of {owner_id}; retire it instead."
+        )
+
+
+class MetricInheritOwnTeamError(DomainError):
+    """Raised when a board is asked to inherit a metric of its own team."""
+
+    status_code = 422
+    field = "metric_id"
+    code = "metric_inherit.own_team"
+
     def __init__(self, metric_id: object) -> None:
-        super().__init__(f"This team has no metric with the identifier {metric_id}.")
+        super().__init__(f"Metric {metric_id} is this board's own; it cannot be inherited.")
+
+
+class MetricInheritDuplicateError(DomainError):
+    """Raised when a board is asked to inherit a metric it already inherits."""
+
+    status_code = 409
+    field = "metric_id"
+    code = "metric_inherit.duplicate"
+
+    def __init__(self, metric_id: object) -> None:
+        super().__init__(f"Metric {metric_id} is on this board already.")
+
+
+class MetricInheritRetiredError(DomainError):
+    """Raised when a board is asked to inherit a metric not active on its owning team's board.
+
+    Retired there, or of an inactive project or product.
+    """
+
+    status_code = 409
+    field = "metric_id"
+    code = "metric_inherit.retired"
+
+    def __init__(self, metric_id: object) -> None:
+        super().__init__(f"Metric {metric_id} is retired on its team's board.")
 
 
 class MetricRetiredError(DomainError):
@@ -434,7 +509,7 @@ class MetricTypeInUseError(DomainError):
 
 
 class MetricTypeLinkedError(DomainError):
-    """Raised when a linked metric's inherited definition or threshold is set through its board.
+    """Raised when a linked metric's definition or threshold, its type's, is set through its board.
 
     A rule about the metric, not the person - an administrator is refused
     too - so 409 rather than `auth.forbidden`. Detaching the metric from its
@@ -536,6 +611,23 @@ class MetricValueWrongDomainError(DomainError):
 
     def __init__(self, field: str, message: str | None = None) -> None:
         super().__init__(message or f"This metric takes no {field}.", field)
+
+
+class MetricValueFallbackInvalidError(DomainError):
+    """Raised when a write names a fallback its aggregate could not have derived with.
+
+    Not an aggregate's, not an inherited source it finds now, named twice, not
+    a meeting of the source's owning team in the ISO week before, or with no
+    value to go with it.
+    """
+
+    status_code = 422
+    code = "metric_value.fallback_invalid"
+
+    def __init__(self, index: int) -> None:
+        super().__init__(
+            "This is no fallback the metric could have been derived with.", f"fallback[{index}]"
+        )
 
 
 class DuplicateMetricGroupNameError(DomainError):

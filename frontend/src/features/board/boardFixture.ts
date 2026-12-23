@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 import type { Meeting, MeetingList } from '../../api/meetings';
 import type {
   Aggregate,
+  AggregateGap,
   BoardMetric,
   Colour,
   DerivedValue,
@@ -83,6 +84,8 @@ export function definition(overrides: Partial<MetricDefinition> = {}): MetricDef
   return {
     id: 'metric-revenue',
     team_id: TEAM_ID,
+    team: { id: TEAM_ID, name: 'Platform' },
+    inherited: false,
     metric_type: null,
     name: 'Revenue',
     unit: '%',
@@ -99,6 +102,34 @@ export function definition(overrides: Partial<MetricDefinition> = {}): MetricDef
     product: null,
     ...overrides,
   };
+}
+
+/** The team the board inherits a metric from. */
+export const CKIP = { id: 'team-ckip', name: 'CKI-P' } as const;
+
+/** CKI-P's "OTIF-Etap", placed read-only on this board. */
+export function inheritedDefinition(overrides: Partial<MetricDefinition> = {}): MetricDefinition {
+  return definition({
+    id: 'metric-otif',
+    team_id: CKIP.id,
+    team: CKIP,
+    inherited: true,
+    name: 'OTIF-Etap',
+    unit: '',
+    decimals: 0,
+    ...overrides,
+  });
+}
+
+/** Its tile: 92 from CKI-P's meeting of 2026-10-13, in the week of the board's of the 14th. */
+export function inheritedTile(overrides: Partial<BoardMetric> = {}): BoardMetric {
+  return tile({
+    metric: inheritedDefinition(),
+    value: '92',
+    status: 'green',
+    read_at: { meeting_id: 'm-ckip-2026-10-13', date: '2026-10-13' },
+    ...overrides,
+  });
 }
 
 /** The standard RAG type, saying only what red means. */
@@ -167,6 +198,8 @@ export function tile(overrides: Partial<BoardMetric> = {}): BoardMetric {
       { meeting_id: 'm-2026-10-07', date: '2026-10-07', value: '85', rag: null, status: 'amber' },
       { meeting_id: 'm-2026-10-14', date: '2026-10-14', value: '90', rag: null, status: 'amber' },
     ],
+    read_at: null,
+    fallback: [],
     ...overrides,
   };
 }
@@ -223,6 +256,11 @@ export function productParent(name: string): MetricParent {
   return { project: null, product: { id: `product-${name}`, name, active: true } };
 }
 
+/** A project or product of the board's own team an aggregate finds no metric of. */
+export function gap(parent: MetricParent): AggregateGap {
+  return { ...parent, team: { id: TEAM_ID, name: TEAM.name } };
+}
+
 /** The count of red over all active projects' "RAG Status"; overridden for another aggregate. */
 export function aggregateOf(overrides: Partial<Aggregate> = {}): Aggregate {
   return {
@@ -271,6 +309,7 @@ export function aggregateAnswer(
       rag: isColour(each) ? each : null,
       previous: null,
       weight: null,
+      fallback: false,
     })),
     ...overrides,
   };
@@ -309,6 +348,8 @@ export const TREND: MetricTrend = {
       manual_status: null,
       comment: 'Ahead of plan',
       threshold: threshold({ id: 'th-july', green_lo: '90', amber_lo: '80' }),
+      read_at: null,
+      fallback: [],
     },
     {
       meeting_id: 'm-2026-09-02',
@@ -320,6 +361,8 @@ export const TREND: MetricTrend = {
       manual_status: null,
       comment: null,
       threshold: threshold({ id: 'th-sep', effective_from: '2026-09-01' }),
+      read_at: null,
+      fallback: [],
     },
   ],
   corrections: [],

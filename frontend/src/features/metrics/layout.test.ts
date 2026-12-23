@@ -21,6 +21,8 @@ function metric(id: string, group: MetricGroup | null, position: number): Metric
   return {
     id,
     team_id: 'team-1',
+    team: { id: 'team-1', name: 'Platform' },
+    inherited: false,
     metric_type: null,
     name: id,
     unit: '',

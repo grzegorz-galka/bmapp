@@ -12,7 +12,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
-from sqlalchemy import ColumnElement, exists, func, or_, select, tuple_, union
+from sqlalchemy import ColumnElement, delete, exists, func, or_, select, tuple_, union
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, contains_eager
 
@@ -27,6 +27,7 @@ from app.core.exceptions import (
     DomainError,
     MeetingFrozenError,
     MetricRetiredError,
+    MetricValueFallbackInvalidError,
     MetricValueWrongDomainError,
 )
 from app.core.metric_enums import (
@@ -46,6 +47,7 @@ from app.models import (
     MetricThreshold,
     MetricValue,
     MetricValueCorrection,
+    MetricValueFallback,
     PulseAnswer,
     Team,
     TeamMember,
@@ -60,6 +62,7 @@ from app.schemas.metric import (
     DerivedReading,
     DerivedSource,
     DerivedValue,
+    FallbackRead,
     MeetingBoard,
     MetricDefinitionRead,
     MetricProductRead,
@@ -71,6 +74,7 @@ from app.schemas.metric import (
     NamedMetricRead,
     NamedRead,
     OwnerRead,
+    ReadAt,
     SparklinePoint,
     TrendPoint,
     fits_a_stored_number,
@@ -88,6 +92,9 @@ from app.services.metrics import (
     BOARD_ORDER,
     active_placement,
     get_board_metric,
+    get_own_metric,
+    load_owning_placements,
+    own_placement,
     read_threshold,
     versions_by_metric,
 )
@@ -161,9 +168,12 @@ def record_value(
     correction in the same transaction. A RAG metric takes a RAG value in
     place of a number and a colour set by hand. A write that clears every
     property removes the entry, so the meeting no longer counts as having
-    values.
+    values. A metric is recorded on its owning team's board only: a board
+    that inherits it is refused, an administrator's correction too. The
+    fallbacks an aggregate's number was derived with replace those stored,
+    in the same transaction; a write without them clears them.
     """
-    placement = get_board_metric(session, team_id, metric_id)
+    placement = get_own_metric(session, team_id, metric_id)
     # The meeting is looked up by the team in the path, so a metric of one
     # team at a meeting of another reads as "no such meeting".
     meeting = get_meeting(session, team_id, meeting_id)
@@ -176,8 +186,16 @@ def record_value(
             raise MeetingFrozenError(meeting_id)
         if payload.reason is None:
             raise CorrectionReasonBlankError()
-
+    cleared = (payload.value, payload.manual_status, payload.rag, payload.comment) == (None,) * 4
     existing = session.get(MetricValue, (metric_id, meeting_id))
+    if payload.fallback:
+        if cleared:
+            # No number to have read anything for.
+            raise MetricValueFallbackInvalidError(0)
+        if not _keeps_the_stored_fallbacks(session, existing, payload):
+            recorded = MeetingDate(meeting.id, meeting.date)
+            _check_fallbacks(session, placement.metric, recorded, payload)
+
     if correcting:
         session.add(
             MetricValueCorrection(
@@ -195,11 +213,28 @@ def record_value(
                 corrected_by_email=actor.email,
             )
         )
-    if (payload.value, payload.manual_status, payload.rag, payload.comment) == (None,) * 4:
+    # Replaced, not merged: the upsert keeps the value's row, so the old
+    # fallbacks would outlive a number typed over a derived one.
+    session.execute(
+        delete(MetricValueFallback).where(
+            MetricValueFallback.metric_id == metric_id,
+            MetricValueFallback.meeting_id == meeting_id,
+        )
+    )
+    if cleared:
         if existing is not None:
             session.delete(existing)
     else:
         _upsert(session, metric_id, meeting_id, payload, actor.email)
+        session.add_all(
+            MetricValueFallback(
+                metric_id=metric_id,
+                meeting_id=meeting_id,
+                source_metric_id=entry.metric_id,
+                source_meeting_id=entry.meeting_id,
+            )
+            for entry in payload.fallback
+        )
     session.commit()
     if correcting:
         logger.info(
@@ -227,7 +262,145 @@ def record_value(
         recorded_by_email=stored.recorded_by_email if stored else None,
         recorded_by_display_name=stored.recorded_by_display_name if stored else None,
         recorded_at=stored.recorded_at if stored else None,
+        fallback=_fallbacks(session, [(metric_id, meeting_id)])[metric_id, meeting_id]
+        if placement.metric.aggregate_scope is not None
+        else [],
     )
+
+
+def _keeps_the_stored_fallbacks(
+    session: Session, existing: MetricValue | None, payload: MetricValueWrite
+) -> bool:
+    """Whether a write repeats the stored fallbacks with the same number or status.
+
+    The page sends them again when only the comment or the colour changes. They
+    are kept unchecked then: the source may have dropped out of the aggregate or
+    had its value come in since, and checking again would leave the value
+    editable only by typing the number over it.
+    """
+    if existing is None or (payload.value, payload.rag) != (existing.value, existing.rag):
+        return False
+    stored = session.execute(
+        select(MetricValueFallback.source_metric_id, MetricValueFallback.source_meeting_id).where(
+            MetricValueFallback.metric_id == existing.metric_id,
+            MetricValueFallback.meeting_id == existing.meeting_id,
+        )
+    ).tuples()
+    sent = [(entry.metric_id, entry.meeting_id) for entry in payload.fallback]
+    return len(sent) == len(set(sent)) and set(sent) == set(stored)
+
+
+def _check_fallbacks(
+    session: Session, metric: Metric, recorded: MeetingDate, payload: MetricValueWrite
+) -> None:
+    """Refuse a fallback the aggregate could not have derived with, against the first such.
+
+    Each must name an inherited source the aggregate finds now, once, and a
+    meeting of that source's owning team in the ISO week before the one
+    recorded, where the source has a value, while it has none at that team's
+    meeting of the recorded week: deriving would not have fallen back
+    otherwise. The number itself is not checked, as no typed number is. Two
+    statements for the sources, one for the meetings and one for the values.
+    """
+    inherited: dict[uuid.UUID, uuid.UUID] = {}
+    if metric.aggregate_scope is not None:
+        load_derivations(session, [metric])
+        assert metric.derivation is not None  # an aggregate has one
+        inherited = {
+            source.metric.id: source.team.id
+            for source in metric.derivation.sources
+            if source.team.id != metric.team_id
+        }
+    week_before = (recorded.date - datetime.timedelta(days=7)).isocalendar()[:2]
+    monday = recorded.date - datetime.timedelta(days=recorded.date.weekday())
+    week_starts = datetime.datetime.combine(monday, datetime.time(), ORGANIZATION_TZ)
+    week_ends = week_starts + datetime.timedelta(days=7)
+    # The meetings named, and the owning teams' meetings of the recorded week.
+    meetings: dict[uuid.UUID, tuple[uuid.UUID, datetime.date]] = {}
+    this_week: defaultdict[uuid.UUID, list[MeetingDate]] = defaultdict(list)
+    for meeting_id, team_id, starts_at in session.execute(
+        select(Meeting.id, Meeting.team_id, Meeting.starts_at).where(
+            or_(
+                Meeting.id.in_({entry.meeting_id for entry in payload.fallback}),
+                Meeting.team_id.in_(set(inherited.values()))
+                & (Meeting.starts_at >= week_starts)
+                & (Meeting.starts_at < week_ends),
+            )
+        )
+    ).tuples():
+        date = starts_at.astimezone(ORGANIZATION_TZ).date()
+        meetings[meeting_id] = (team_id, date)
+        if date.isocalendar()[:2] == recorded.date.isocalendar()[:2]:
+            this_week[team_id].append(MeetingDate(meeting_id, date))
+    read_this_week = {
+        team_id: meeting_read_at(recorded, False, team_meetings)
+        for team_id, team_meetings in this_week.items()
+    }
+    pairs = {(entry.metric_id, entry.meeting_id) for entry in payload.fallback} | {
+        (entry.metric_id, at.id)
+        for entry in payload.fallback
+        if (owner := inherited.get(entry.metric_id)) and (at := read_this_week.get(owner))
+    }
+    with_value = set(
+        session.execute(
+            select(MetricValue.metric_id, MetricValue.meeting_id).where(
+                tuple_(MetricValue.metric_id, MetricValue.meeting_id).in_(pairs), has_value()
+            )
+        ).tuples()
+    )
+    seen: set[uuid.UUID] = set()
+    for index, entry in enumerate(payload.fallback):
+        owning = inherited.get(entry.metric_id)
+        team_and_date = meetings.get(entry.meeting_id)
+        current = read_this_week.get(owning) if owning else None
+        if (
+            owning is None
+            or entry.metric_id in seen
+            or team_and_date is None
+            or team_and_date[0] != owning
+            or team_and_date[1].isocalendar()[:2] != week_before
+            or (entry.metric_id, entry.meeting_id) not in with_value
+            or (current is not None and (entry.metric_id, current.id) in with_value)
+        ):
+            raise MetricValueFallbackInvalidError(index)
+        seen.add(entry.metric_id)
+
+
+def _fallbacks(
+    session: Session, pairs: Sequence[tuple[uuid.UUID, uuid.UUID]]
+) -> defaultdict[tuple[uuid.UUID, uuid.UUID], list[FallbackRead]]:
+    """The fallbacks saved with these (metric, meeting) values, each named. One statement.
+
+    Ordered as an aggregate's sources are: by project code or product name,
+    then by the metric's name. None for a pair without any.
+    """
+    found: defaultdict[tuple[uuid.UUID, uuid.UUID], list[FallbackRead]] = defaultdict(list)
+    if not pairs:
+        return found
+    rows = session.execute(
+        select(MetricValueFallback.metric_id, MetricValueFallback.meeting_id, Metric, Meeting)
+        .join(Metric, Metric.id == MetricValueFallback.source_metric_id)
+        .join(Meeting, Meeting.id == MetricValueFallback.source_meeting_id)
+        .where(tuple_(MetricValueFallback.metric_id, MetricValueFallback.meeting_id).in_(pairs))
+    ).tuples()
+    for metric_id, meeting_id, source, at in sorted(rows, key=lambda row: _label(row[2])):
+        found[metric_id, meeting_id].append(
+            FallbackRead(
+                team=NamedRead.model_validate(source.team),
+                metric=named_metric(source),
+                meeting_id=at.id,
+                date=at.starts_at.astimezone(ORGANIZATION_TZ).date(),
+            )
+        )
+    return found
+
+
+def _label(metric: Metric) -> tuple[str, str]:
+    """How a project's or product's metric sorts among an aggregate's sources."""
+    parent = (
+        metric.project.code if metric.project else metric.product.name if metric.product else ""
+    )
+    return parent.lower(), metric.name.lower()
 
 
 def _require_the_metrics_domain(metric: Metric, payload: MetricValueWrite) -> None:
@@ -254,7 +427,16 @@ def build_board(
 
     A fixed number of statements however many metrics the board has: the
     meeting, the team's meeting dates, the metrics, their thresholds, their
-    values over the sparkline's meetings, and how many people owe data.
+    values over the sparkline's meetings, the fallbacks saved with them, and
+    how many people owe data. With inherited metrics, also their placements
+    on their owning boards and the owning teams' meetings in the sparkline's
+    weeks, each one statement for all of them.
+
+    An inherited metric is read at its owning team's latest meeting in the
+    week of each of the board's meetings, and judged against the threshold
+    in force on that meeting's date. "Previous", "four back" and the
+    sparkline keep their places along the board's own meetings. It is
+    recorded by its owning team, so it is neither counted nor missing here.
     """
     meeting = get_meeting(session, team_id, meeting_id)
     meetings = team_meeting_dates(session, team_id)
@@ -276,36 +458,65 @@ def build_board(
         )
     )
     load_derivations(session, (placement.metric for placement in placements))
+    load_owning_placements(session, placements)
     metric_ids = [placement.metric_id for placement in placements]
     versions = versions_by_metric(session, metric_ids)
-    values = _values(session, metric_ids, [m.id for m in window])
+    owning = _owning_meetings(session, placements, window)
+    values = _values(
+        session,
+        metric_ids,
+        [m.id for m in window] + [m.id for of_team in owning.values() for m in of_team],
+    )
+    read_at = {
+        (placement.metric_id, m.id): _read_at(placement, m, owning)
+        for placement in placements
+        for m in window
+    }
+    # Only an aggregate's value is saved with fallbacks: a board without one
+    # pays no statement for them.
+    aggregates = {p.metric_id for p in placements if p.metric.aggregate_scope is not None}
+    fallbacks = _fallbacks(
+        session,
+        [
+            (metric_id, at.id)
+            for (metric_id, m), at in read_at.items()
+            if m == meeting_id
+            and metric_id in aggregates
+            and at is not None
+            and (metric_id, at.id) in values
+        ],
+    )
 
     tiles: list[BoardMetric] = []
     missing: list[MissingMetric] = []
+    own = 0
     for placement in placements:
         metric = placement.metric
-        threshold = threshold_in_force(versions[metric.id], meeting.date)
-        entry = values.get((metric.id, meeting_id))
-        before = values.get((metric.id, previous.id)) if previous else None
+        at = read_at[metric.id, meeting_id]
+        threshold = threshold_in_force(versions[metric.id], (at or meeting).date)
+        entry = _shown(values, read_at, metric.id, meetings[position])
+        before = _shown(values, read_at, metric.id, previous)
         number = entry.value if entry else None
         previous_number = before.value if before else None
         change = _change(number, previous_number)
-        earlier = values.get((metric.id, four_back.id)) if four_back else None
+        earlier = _shown(values, read_at, metric.id, four_back)
         number_4 = earlier.value if earlier else None
         change_4 = _change(number, number_4)
         rag = entry.rag if entry else None
         previous_rag = before.rag if before else None
         rag_4 = earlier.rag if earlier else None
-        if entry is None or not entry.recorded:
-            missing.append(
-                MissingMetric(
-                    metric_id=metric.id,
-                    name=metric.name,
-                    owner=_owner(placement),
-                    project=_project(metric),
-                    product=_product(metric),
+        if not placement.inherited:
+            own += 1
+            if entry is None or not entry.recorded:
+                missing.append(
+                    MissingMetric(
+                        metric_id=metric.id,
+                        name=metric.name,
+                        owner=_owner(placement),
+                        project=_project(metric),
+                        product=_product(metric),
+                    )
                 )
-            )
         tiles.append(
             BoardMetric(
                 metric=MetricDefinitionRead.model_validate(placement),
@@ -329,22 +540,83 @@ def build_board(
                 if metric.value_domain is ValueDomain.NUMBER
                 else _rag_improvement(rag, rag_4),
                 sparkline=[
-                    _sparkline_point(metric, m, values.get((metric.id, m.id)), versions[metric.id])
+                    _sparkline_point(
+                        metric, m, read_at[metric.id, m.id], values, versions[metric.id]
+                    )
                     for m in window
                 ],
+                read_at=_read_at_read(placement, at),
+                fallback=fallbacks[metric.id, at.id] if at else [],
             )
         )
     return MeetingBoard(
         meeting=MeetingRead.model_validate(meeting),
         editable=meeting.date in editable_meetings((m.date for m in meetings), today),
         completeness=Completeness(
-            recorded=len(placements) - len(missing),
-            total=len(placements),
+            recorded=own - len(missing),
+            total=own,
             missing=missing,
             owing=owing_by_meeting(session, [meeting_id])[meeting_id],
         ),
         metrics=tiles,
     )
+
+
+def _shown(
+    values: dict[tuple[uuid.UUID, uuid.UUID], MetricValue],
+    read_at: dict[tuple[uuid.UUID, uuid.UUID], MeetingDate | None],
+    metric_id: uuid.UUID,
+    meeting: MeetingDate | None,
+) -> MetricValue | None:
+    """A metric's value shown at one of the board's meetings, wherever it was recorded."""
+    at = read_at.get((metric_id, meeting.id)) if meeting else None
+    return values.get((metric_id, at.id)) if at else None
+
+
+def _owning_meetings(
+    session: Session, placements: Iterable[Placement], meetings: Sequence[MeetingDate]
+) -> defaultdict[uuid.UUID, list[MeetingDate]]:
+    """The meetings of the teams owning these inherited placements, in these meetings' weeks.
+
+    By team, earliest first: what `meeting_read_at` reads each of the board's
+    meetings at. One statement for every owning team; none when nothing is
+    inherited.
+    """
+    teams = {placement.metric.team_id for placement in placements if placement.inherited}
+    if not teams or not meetings:
+        return defaultdict(list)
+    return _meetings_between(
+        session,
+        teams,
+        _monday_of(meetings[0].date),
+        _monday_of(meetings[-1].date) + datetime.timedelta(days=7),
+    )
+
+
+def _monday_of(date: datetime.date) -> datetime.date:
+    return date - datetime.timedelta(days=date.isoweekday() - 1)
+
+
+def _read_at(
+    placement: Placement,
+    meeting: MeetingDate,
+    owning: dict[uuid.UUID, list[MeetingDate]],
+) -> MeetingDate | None:
+    """The meeting a placement's value at one of the board's meetings belongs to.
+
+    The meeting itself for the board's own metric; for an inherited one, its
+    owning team's latest meeting that ISO week, as a derivation's source is read.
+    """
+    return meeting_read_at(
+        meeting, not placement.inherited, owning.get(placement.metric.team_id, [])
+    )
+
+
+def _read_at_read(placement: Placement, at: MeetingDate | None) -> ReadAt | None:
+    """`read_at` as returned: only an inherited metric is read at another meeting."""
+    if not placement.inherited or at is None:
+        return None
+    return ReadAt(meeting_id=at.id, date=at.date)
 
 
 @dataclass(frozen=True, slots=True)
@@ -358,6 +630,9 @@ class _Source:
     retired: bool
     #: A weighted mean's weight for this source; none for every other kind.
     weight: Decimal | None
+    #: An aggregate's source on another team, inherited by the board: read in
+    #: the ISO week before when its week has no value. Never a named source.
+    falls_back: bool = False
 
 
 def derive_value(
@@ -372,12 +647,15 @@ def derive_value(
     Records nothing. Refused, with one entry per missing piece, when a source
     has no value at the meeting it is read at - no meeting that week, none
     recorded, or retired - or a delta's previous meeting has none. An
-    aggregate is refused too when it finds no source at all. A fixed number of
+    aggregate's inherited source without a value that week is read at its
+    owning team's latest meeting of the week before, and marked a fallback.
+    An aggregate is refused too when it finds no source at all. A fixed number of
     statements however many sources: the metric, the meeting, the sources,
     their teams' meetings up to the meeting's week, and the values; for an
     aggregate, also the team's projects and products and its meeting dates.
     """
-    metric = get_board_metric(session, team_id, metric_id).metric
+    # Derived on its owning team's board only, which alone records the number.
+    metric = get_own_metric(session, team_id, metric_id).metric
     kind = metric.derivation_kind
     if kind is None:
         raise DerivationNoneError(metric_id)
@@ -392,13 +670,17 @@ def derive_value(
         session, {source.team.id for source in sources}, recorded.date
     )
 
-    # Where each source is read, and for a delta the meeting before that.
-    plan: list[tuple[_Source, MeetingDate | None, MeetingDate | None]] = []
+    # The same date a week earlier, to read a fallback at in that week.
+    week_before = MeetingDate(recorded.id, recorded.date - datetime.timedelta(days=7))
+    # Where each source is read, for a delta the meeting before that, and for
+    # an inherited source of an aggregate where it falls back to.
+    plan: list[tuple[_Source, MeetingDate | None, MeetingDate | None, MeetingDate | None]] = []
     for source in sources:
         team_meetings = meetings[source.team.id]
         at = meeting_read_at(recorded, source.team.id == team_id, team_meetings)
         prior = previous_meeting(at, team_meetings) if at and kind is DerivationKind.DELTA else None
-        plan.append((source, at, prior))
+        fallback = meeting_read_at(week_before, False, team_meetings) if source.falls_back else None
+        plan.append((source, at, prior, fallback))
     pairs = [(source.metric.id, m.id) for source, *read in plan for m in read if m is not None]
     # One of the two is read: a kind computes with numbers or counts statuses.
     numbers = _numbers(session, pairs) if kind not in COLOUR_KINDS else {}
@@ -410,17 +692,32 @@ def derive_value(
             # member may record it there now. Held to be missing, every new
             # project - and every one inactive then and active again since,
             # which keeps no history to tell - would leave it underivable.
+            # An inherited source counts with a value in either week.
             recorded_there = numbers.keys() | statuses.keys()
-            plan = [entry for entry in plan if (entry[0].metric.id, meeting_id) in recorded_there]
+            plan = [
+                entry
+                for entry in plan
+                if any(
+                    read is not None and (entry[0].metric.id, read.id) in recorded_there
+                    for read in (entry[1], entry[3])
+                )
+            ]
             aggregate = _without_later_gaps(aggregate, recorded.date)
         if not plan:
             raise DerivationNoSourcesError(metric_id)
 
     missing: list[DomainError] = []
     used: list[DerivedSource] = []
-    for index, (source, at, prior) in enumerate(plan):
+    for index, (source, read_at, prior, fallback) in enumerate(plan):
+        at = read_at
         number = numbers.get((source.metric.id, at.id)) if at and not source.retired else None
         rag = statuses.get((source.metric.id, at.id)) if at and not source.retired else None
+        fell_back = False
+        if number is None and rag is None and fallback is not None:
+            at = fallback
+            number = numbers.get((source.metric.id, at.id))
+            rag = statuses.get((source.metric.id, at.id))
+            fell_back = number is not None or rag is not None
         if number is None and rag is None:
             key = index if aggregate is None else source.metric.id
             missing.append(DerivationSourceMissingError(key, source.team.name, source.metric.name))
@@ -442,6 +739,7 @@ def derive_value(
                     rag=rag,
                     previous=previous,
                     weight=source.weight,
+                    fallback=fell_back,
                 )
             )
     if missing:
@@ -483,6 +781,8 @@ def _aggregate(session: Session, metric: Metric) -> tuple[list[_Source], Aggrega
             metric=named_metric(source.metric),
             retired=False,
             weight=None,
+            # Found on another team, so the board inherits it.
+            falls_back=source.team.id != metric.team_id,
         )
         for source in derivation.sources
     ], derivation.aggregate
@@ -540,12 +840,31 @@ def _meetings_up_to_the_week_of(
     Every earlier one too: a delta's previous meeting may lie any number of
     weeks back.
     """
-    next_monday = date + datetime.timedelta(days=8 - date.isoweekday())
-    end = datetime.datetime.combine(next_monday, datetime.time(0), tzinfo=ORGANIZATION_TZ)
+    return _meetings_between(session, team_ids, None, _monday_of(date) + datetime.timedelta(days=7))
+
+
+def _meetings_between(
+    session: Session,
+    team_ids: set[uuid.UUID],
+    first: datetime.date | None,
+    end: datetime.date,
+) -> defaultdict[uuid.UUID, list[MeetingDate]]:
+    """These teams' meetings dated from `first`, or from any time, to before `end`, by team.
+
+    Earliest first, the dates on the organization's clock. One statement.
+    """
+
+    def instant(date: datetime.date) -> datetime.datetime:
+        return datetime.datetime.combine(date, datetime.time(0), tzinfo=ORGANIZATION_TZ)
+
     grouped: defaultdict[uuid.UUID, list[MeetingDate]] = defaultdict(list)
     rows = session.execute(
         select(Meeting.team_id, Meeting.id, Meeting.starts_at)
-        .where(Meeting.team_id.in_(team_ids), Meeting.starts_at < end)
+        .where(
+            Meeting.team_id.in_(team_ids),
+            Meeting.starts_at < instant(end),
+            *([Meeting.starts_at >= instant(first)] if first else []),
+        )
         .order_by(Meeting.starts_at)
     ).tuples()
     for team_id, meeting_id, starts_at in rows:
@@ -590,8 +909,8 @@ def _rag_statuses(
 def owing_by_meeting(session: Session, meeting_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, int]:
     """How many people owe data for each of these meetings. One statement.
 
-    The distinct employees among the owners of the active metrics on the
-    meeting's team's board that have no value there, and the current
+    The distinct employees among the owners of the active metrics of the
+    meeting's team's own on its board that have no value there, and the current
     members of the team who have not answered its pulse check. A metric
     without an owner adds no one; an owner counts whether or not they are
     still a member; a former member is not chased for the pulse check. The
@@ -605,6 +924,9 @@ def owing_by_meeting(session: Session, meeting_ids: Sequence[uuid.UUID]) -> dict
             Meeting.id.in_(meeting_ids),
             Placement.owner_employee_id.is_not(None),
             active_placement(),
+            # The owner of an inherited metric is a contact: they cannot
+            # record it, so they never owe it.
+            own_placement(),
             ~exists().where(
                 MetricValue.meeting_id == Meeting.id,
                 MetricValue.metric_id == Placement.metric_id,
@@ -633,18 +955,28 @@ def owing_by_meeting(session: Session, meeting_ids: Sequence[uuid.UUID]) -> dict
 
 
 def build_trend(session: Session, team_id: uuid.UUID, metric_id: uuid.UUID) -> MetricTrend:
-    """A metric at every meeting of its team, earliest first, with its correction log.
+    """A metric at every meeting of the board's team, earliest first, with its correction log.
 
-    Each meeting is judged against the version in force on its own date, so
-    a threshold change shows as a step. A week the team did not meet has no
-    meeting and so no entry.
+    Each meeting is judged against the version in force on the date of the
+    meeting its value belongs to, so a threshold change shows as a step. A
+    week the team did not meet has no meeting and so no entry. An inherited
+    metric is read at its owning team's latest meeting in each meeting's
+    week, as the board reads it.
     """
     placement = get_board_metric(session, team_id, metric_id)
     metric = placement.metric
     load_derivations(session, [metric])
     meetings = team_meeting_dates(session, team_id)
     versions = versions_by_metric(session, [metric_id])[metric_id]
-    values = _values(session, [metric_id], [m.id for m in meetings])
+    owning = _owning_meetings(session, [placement], meetings)
+    read_at = {meeting.id: _read_at(placement, meeting, owning) for meeting in meetings}
+    values = _values(session, [metric_id], [at.id for at in read_at.values() if at is not None])
+    fallbacks = _fallbacks(
+        session,
+        [(metric_id, at.id) for at in read_at.values() if at and (metric_id, at.id) in values]
+        if metric.aggregate_scope is not None
+        else [],
+    )
     corrections = session.scalars(
         select(MetricValueCorrection)
         .where(MetricValueCorrection.metric_id == metric_id)
@@ -652,8 +984,9 @@ def build_trend(session: Session, team_id: uuid.UUID, metric_id: uuid.UUID) -> M
     )
     points = []
     for meeting in meetings:
-        entry = values.get((metric_id, meeting.id))
-        threshold = threshold_in_force(versions, meeting.date)
+        at = read_at[meeting.id]
+        entry = values.get((metric_id, at.id)) if at else None
+        threshold = threshold_in_force(versions, (at or meeting).date)
         points.append(
             TrendPoint(
                 meeting_id=meeting.id,
@@ -665,6 +998,8 @@ def build_trend(session: Session, team_id: uuid.UUID, metric_id: uuid.UUID) -> M
                 manual_status=entry.manual_status if entry else None,
                 comment=entry.comment if entry else None,
                 threshold=read_threshold(threshold, metric.direction) if threshold else None,
+                read_at=_read_at_read(placement, at),
+                fallback=fallbacks[metric_id, at.id] if at else [],
             )
         )
     return MetricTrend(
@@ -743,15 +1078,18 @@ def _status(metric: Metric, entry: MetricValue | None, threshold: MetricThreshol
 def _sparkline_point(
     metric: Metric,
     meeting: MeetingDate,
-    entry: MetricValue | None,
+    at: MeetingDate | None,
+    values: dict[tuple[uuid.UUID, uuid.UUID], MetricValue],
     versions: list[MetricThreshold],
 ) -> SparklinePoint:
+    """A point at one of the board's meetings, read at `at` and judged on its date."""
+    entry = values.get((metric.id, at.id)) if at else None
     return SparklinePoint(
         meeting_id=meeting.id,
         date=meeting.date,
         value=entry.value if entry else None,
         rag=entry.rag if entry else None,
-        status=_status(metric, entry, threshold_in_force(versions, meeting.date)),
+        status=_status(metric, entry, threshold_in_force(versions, (at or meeting).date)),
     )
 
 

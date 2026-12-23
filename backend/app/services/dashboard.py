@@ -64,7 +64,7 @@ from app.services import names
 from app.services.item_lifecycle import is_overdue
 from app.services.meetings import propose_next, to_instant, to_wall_clock
 from app.services.metric_values import editable_meetings, has_value, owing_by_meeting
-from app.services.metrics import active_placement
+from app.services.metrics import active_placement, own_placement
 
 
 def _initials(words: Sequence[str], fallback: str) -> str:
@@ -274,11 +274,15 @@ def _opened(
 
 
 def _active_metrics(session: Session, team_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, int]:
-    """How many active metrics each team's board shows, as the board counts them. One statement."""
+    """How many active metrics of its own each team's board shows, as the board counts them.
+
+    One statement. An inherited metric is recorded by its owning team, so it
+    counts on that team's board only.
+    """
     rows = session.execute(
         select(Placement.team_id, func.count())
         .join(Metric, Metric.id == Placement.metric_id)
-        .where(Placement.team_id.in_(team_ids), active_placement())
+        .where(Placement.team_id.in_(team_ids), active_placement(), own_placement())
         .group_by(Placement.team_id)
     )
     return {team_id: count for team_id, count in rows.tuples()}
@@ -288,7 +292,7 @@ def _recorded(session: Session, meeting_ids: Sequence[uuid.UUID]) -> dict[uuid.U
     """How many active metrics have a value at each meeting. One statement.
 
     A value is counted as the board counts it: a row that holds one, for
-    a metric placed on the meeting's team's board and active there.
+    a metric of the meeting's team's own, placed on its board and active there.
     """
     rows = session.execute(
         select(MetricValue.meeting_id, func.count())
@@ -305,6 +309,7 @@ def _recorded(session: Session, meeting_ids: Sequence[uuid.UUID]) -> dict[uuid.U
             MetricValue.meeting_id.in_(meeting_ids),
             has_value(),
             active_placement(),
+            own_placement(),
         )
         .group_by(MetricValue.meeting_id)
     )

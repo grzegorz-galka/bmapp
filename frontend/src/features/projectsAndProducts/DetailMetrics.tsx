@@ -347,7 +347,7 @@ function DetailMetricRow({
             submitLabel={changeMetric.isPending ? t('metrics.saving') : t('metrics.save')}
             pending={changeMetric.isPending}
             directionFixed
-            inherited={linkedType ? metric : undefined}
+            fromType={linkedType ? metric : undefined}
           />
         </div>
       )}

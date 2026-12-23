@@ -1,7 +1,8 @@
 /**
  * The metric settings page: adding, editing, retiring and deleting metrics,
  * recording a threshold version, and what a member who may not configure the
- * board sees.
+ * board sees. "The settings page shows an inherited metric" in specs/inherited-metrics
+ * of the add-inherited-metrics change is the last block.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -84,6 +85,8 @@ function metric(overrides: Partial<Metric> = {}): Metric {
   return {
     id: 'metric-revenue',
     team_id: TEAM_ID,
+    team: { id: TEAM_ID, name: 'Platform' },
+    inherited: false,
     metric_type: null,
     name: 'Revenue',
     unit: 'mln zł',
@@ -994,7 +997,7 @@ describe('a linked metric on the settings page', () => {
     );
   });
 
-  it('says why an inherited change was refused, should one reach the API', async () => {
+  it("says why a change of the type's definition was refused, should one reach the API", async () => {
     serve(() => errorResponse(409, 'unit', 'metric.type_linked'));
     const user = userEvent.setup();
     await renderSettings();
@@ -2556,10 +2559,18 @@ describe('an aggregate on the settings page', () => {
     metrics = [
       {
         ...TOTAL,
-        derivation: sumOver({ without_metric: [{ project: project('PRJ-050'), product: null }] }, [
-          found('PRJ-042'),
-          found('PRJ-051'),
-        ]),
+        derivation: sumOver(
+          {
+            without_metric: [
+              {
+                project: project('PRJ-050'),
+                product: null,
+                team: { id: TEAM_ID, name: 'Platform' },
+              },
+            ],
+          },
+          [found('PRJ-042'), found('PRJ-051')],
+        ),
       },
     ];
     const user = userEvent.setup();
@@ -2603,5 +2614,131 @@ describe('an aggregate on the settings page', () => {
     expect(row()).toHaveTextContent(
       'Liczba statusów w kolorze: Czerwony · Wszystkie aktywne projekty · RAG Status',
     );
+  });
+});
+
+describe('an inherited metric on the settings page', () => {
+  const CKI_P = { id: 'team-ckip', name: 'CKI-P' };
+  const OTIF = metric({
+    id: 'metric-otif',
+    team_id: CKI_P.id,
+    team: CKI_P,
+    inherited: true,
+    name: 'OTIF-Etap',
+    unit: '%',
+    group: OPERATIONS,
+    position: 0,
+  });
+
+  beforeEach(() => {
+    metrics = [metric(), OTIF];
+  });
+
+  function otifRow(): HTMLElement {
+    return screen.getByText('OTIF-Etap').closest('li')!;
+  }
+
+  it('An inherited metric’s controls', async () => {
+    serve((_url, init) => {
+      if (init.method !== 'PATCH') return undefined;
+      const change = JSON.parse(String(init.body)) as { owner_employee_id?: string };
+      const owner = TEAM.members.find((member) => member.employee_id === change.owner_employee_id);
+      metrics = [
+        metric(),
+        {
+          ...OTIF,
+          owner: owner
+            ? { id: owner.employee_id, email: owner.email, display_name: owner.display_name }
+            : null,
+        },
+      ];
+      return jsonResponse(metrics[1]);
+    });
+    const user = userEvent.setup();
+    await renderSettings();
+
+    // Listed in the board's order, among the board's own metrics.
+    expect(within(screen.getByRole('list', { name: 'Operations' })).getByRole('listitem')).toBe(
+      otifRow(),
+    );
+    const row = within(otifRow());
+    expect(otifRow()).toHaveTextContent('Inherited from CKI-P');
+    // Moving and hiding it, as any metric of the board.
+    expect(row.getByRole('combobox', { name: 'Move to group: OTIF-Etap' })).toBeInTheDocument();
+    expect(row.getByTitle(en.metrics.dragHandle)).toBeInTheDocument();
+    expect(row.getByRole('switch', { name: 'Hidden on board: OTIF-Etap' })).not.toBeChecked();
+    // Its owner is one of this board's team.
+    const owner = row.getByLabelText(en.metrics.ownerLabel);
+    expect(
+      within(owner)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([en.metrics.noOwner, 'Anna Nowak', 'Bartek Wiśniewski', 'Dora']);
+    expect(row.getByRole('button', { name: 'Stop inheriting: OTIF-Etap' })).toBeInTheDocument();
+    // Nothing of its definition, thresholds or derivation, and no ending but stopping.
+    for (const name of [
+      /^Edit:/,
+      /^Change threshold:/,
+      /^Threshold history:/,
+      /^Retire:/,
+      /^Delete:/,
+      /^Detach from type:/,
+    ]) {
+      expect(row.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+    for (const label of [
+      en.metrics.nameLabel,
+      en.metrics.unitLabel,
+      en.metrics.derivationKindLabel,
+    ]) {
+      expect(row.queryByLabelText(label)).not.toBeInTheDocument();
+    }
+
+    await user.selectOptions(owner, 'emp-bartek');
+    const [url, init] = writes()[0] ?? [];
+    expect([url, init?.method]).toEqual([`/api/teams/${TEAM_ID}/metrics/metric-otif`, 'PATCH']);
+    expect(lastBody()).toEqual({ owner_employee_id: 'emp-bartek' });
+    await waitFor(() =>
+      expect(within(otifRow()).getByLabelText(en.metrics.ownerLabel)).toHaveValue('emp-bartek'),
+    );
+  });
+
+  it('Stopping inheriting asks first', async () => {
+    serve((_url, init) => {
+      if (init.method !== 'DELETE') return undefined;
+      metrics = [metric()];
+      return { ok: true, status: 204, json: async () => undefined } as Response;
+    });
+    const user = userEvent.setup();
+    await renderSettings();
+
+    // Cancelling leaves it listed.
+    await user.click(within(otifRow()).getByRole('button', { name: 'Stop inheriting: OTIF-Etap' }));
+    let dialog = screen.getByRole('dialog', { name: 'Stop inheriting “OTIF-Etap”?' });
+    expect(dialog).toHaveTextContent('It stays on the board of CKI-P');
+    await user.click(within(dialog).getByRole('button', { name: en.inherited.cancel }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(writes()).toEqual([]);
+    expect(screen.getByText('OTIF-Etap')).toBeInTheDocument();
+
+    // Confirming removes it.
+    await user.click(within(otifRow()).getByRole('button', { name: 'Stop inheriting: OTIF-Etap' }));
+    dialog = screen.getByRole('dialog', { name: 'Stop inheriting “OTIF-Etap”?' });
+    await user.click(within(dialog).getByRole('button', { name: en.inherited.stopConfirm }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const [url, init] = writes()[0] ?? [];
+    expect([url, init?.method]).toEqual([`/api/teams/${TEAM_ID}/metrics/metric-otif`, 'DELETE']);
+    await waitFor(() => expect(screen.queryByText('OTIF-Etap')).not.toBeInTheDocument());
+    expect(screen.getByText('Revenue')).toBeInTheDocument();
+  });
+
+  it('reads in Polish, and a member sees no controls', async () => {
+    await renderSettings('pl', { email: MEMBER });
+
+    expect(otifRow()).toHaveTextContent('Dziedziczony z CKI-P');
+    expect(within(otifRow()).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(otifRow()).queryByRole('switch')).not.toBeInTheDocument();
+    expect(within(otifRow()).queryByRole('combobox')).not.toBeInTheDocument();
   });
 });

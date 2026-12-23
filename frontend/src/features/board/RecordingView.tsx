@@ -8,6 +8,7 @@ import {
   type BoardMetric,
   type Colour,
   type DerivedValue,
+  type FallbackWrite,
   type MeetingBoard,
   type MetricValueWrite,
 } from '../../api/metrics';
@@ -17,6 +18,7 @@ import { useFormat } from '../../i18n/format';
 import { describeThreshold, describeValue, StatusBadge } from '../metrics/display';
 import { notDerivedMessage, sameDecimal, withoutMetricMessage } from './derivationMessages';
 import { groupMetrics } from './groupMetrics';
+import { FallbackMark, ReadAtLine, useFallbackEntry } from './TileMarks';
 import { useDerivation, useDeriveValue, useRecordValue } from './useBoard';
 import controls from '../../styles/controls.module.css';
 import teamStyles from '../teams/teams.module.css';
@@ -240,10 +242,21 @@ function shownAlike(format: Format, decimals: number, a: string, b: string): boo
   return sameDecimal(shown(a), shown(b));
 }
 
-/** What "Derive" last gave on a row: the lines that explain it, and the number. */
+/**
+ * What "Derive" last gave on a row: the lines that explain it, the number, and
+ * the inherited sources it read in the week before, sent with it when saved.
+ */
 interface DerivedNote {
   lines: string[];
   value: string;
+  fallback: FallbackWrite[];
+}
+
+/** The same fallbacks, in any order. */
+function sameFallback(a: FallbackWrite[], b: FallbackWrite[]): boolean {
+  const key = ({ metric_id, meeting_id }: FallbackWrite) => `${metric_id}/${meeting_id}`;
+  const keys = new Set(a.map(key));
+  return a.length === b.length && b.every((each) => keys.has(key(each)));
 }
 
 function RecordingRow({
@@ -272,7 +285,7 @@ function RecordingRow({
     teamId,
     meetingId,
     metric.id,
-    mode === 'edit' && aggregate !== null && entry.value !== null,
+    mode === 'edit' && !metric.inherited && aggregate !== null && entry.value !== null,
   );
   // Seeded once: what the member is typing is never overwritten by a refetch.
   const [value, setValue] = useState(() => format.editableDecimal(entry.value));
@@ -282,9 +295,28 @@ function RecordingRow({
   const [state, setState] = useState<RowState>('idle');
   const lacksComment = rag && (colour === 'amber' || colour === 'red') && !comment.trim();
   const id = (field: string) => `value-${metric.id}-${field}`;
+  const fallbackEntry = useFallbackEntry();
+  const stored = entry.fallback.map(({ metric: source, meeting_id }) => ({
+    metric_id: source.id,
+    meeting_id,
+  }));
 
-  /** `text` is the field's content, passed when it was just set and not yet rendered. */
-  function save(text: string = value) {
+  /**
+   * The fallbacks that go with a number: those of the answer it was derived
+   * as, else those stored with it while it stays the recorded number, so that
+   * saving a comment keeps them. A number typed over either sends none.
+   */
+  function fallbackOf(number: string | null): FallbackWrite[] {
+    if (number === null) return [];
+    if (note && sameDecimal(number, note.value)) return note.fallback;
+    return entry.value !== null && sameDecimal(number, entry.value) ? stored : [];
+  }
+
+  /**
+   * `text` is the field's content, passed when it was just set and not yet
+   * rendered; `derived` the fallbacks of an answer not yet in the note.
+   */
+  function save(text: string = value, derived?: FallbackWrite[]) {
     // The API refuses it, and the member is most likely on the way to the comment.
     if (lacksComment) {
       setState('commentNeeded');
@@ -295,18 +327,22 @@ function RecordingRow({
       setState('notANumber');
       return;
     }
+    const fallback = derived ?? fallbackOf(number);
     const write: MetricValueWrite = {
       value: number,
       manual_status: rag ? null : colour || null,
       ...(rag ? { rag: colour || null } : {}),
       comment: comment.trim() || null,
       ...(mode === 'correct' ? { reason } : {}),
+      // Left out, the server clears any stored: as for a typed number.
+      ...(fallback.length > 0 ? { fallback } : {}),
     };
     const unchanged =
       write.value === entry.value &&
       write.manual_status === entry.manual_status &&
       (write.rag ?? null) === entry.rag &&
-      write.comment === entry.comment;
+      write.comment === entry.comment &&
+      sameFallback(fallback, stored);
     if (unchanged) {
       if (state === 'commentNeeded') setState('idle');
       return;
@@ -332,11 +368,28 @@ function RecordingRow({
       onSuccess: (derived) => {
         const text = format.editableDecimal(derived.value);
         setValue(text);
-        const gap = withoutMetricMessage(t, derived.aggregate);
+        const gap = withoutMetricMessage(t, derived.aggregate, metric.team_id);
         const used = derivedNote(t, format, derived);
-        setNote({ lines: gap ? [used, gap] : [used], value: derived.value });
+        // Named before the number is saved, as the saved value will name them.
+        const behind = derived.sources.filter((source) => source.fallback);
+        const fallback = behind.map(({ metric: source, meeting_id }) => ({
+          metric_id: source.id,
+          meeting_id,
+        }));
+        const fallbackLines =
+          behind.length === 0
+            ? []
+            : [
+                t(behind.length === 1 ? 'inherited.fallbackNote' : 'inherited.fallbackNoteSeveral'),
+                ...behind.map((source) => fallbackEntry(source)),
+              ];
+        setNote({
+          lines: [used, ...(gap ? [gap] : []), ...fallbackLines],
+          value: derived.value,
+          fallback,
+        });
         setState('idle');
-        save(text);
+        save(text, fallback);
       },
       onError: () => {
         setNote(null);
@@ -372,12 +425,48 @@ function RecordingRow({
     </th>
   );
 
+  if (metric.inherited) {
+    // Recorded on its owning team's board: read here, whatever the mode.
+    const noData = entry.value === null && entry.rag === null;
+    return (
+      <tr>
+        <th scope="row" data-label={captions.metric} className={styles.metricCell}>
+          <span className={teamStyles.itemMain}>
+            <span className={teamStyles.itemName}>{label}</span>
+            {metric.unit && (
+              <span className={teamStyles.itemMeta}>
+                {t('recording.unit', { unit: metric.unit })}
+              </span>
+            )}
+            <span className={`${teamStyles.itemMeta} ${styles.metricMeta}`}>
+              {t('inherited.recordedBy', { team: metric.team.name })}
+            </span>
+          </span>
+        </th>
+        <td data-label={captions.value} className={styles.readValue}>
+          {noData ? t('inherited.noData') : describeValue(t, format, metric, entry)}
+          {!noData && entry.read_at && (
+            <ReadAtLine team={metric.team.name} date={entry.read_at.date} />
+          )}
+        </td>
+        <td data-label={captions.status}>
+          <StatusBadge status={noData ? 'no_data' : entry.status} setByHand={entry.set_by_hand} />
+        </td>
+        <td data-label={captions.comment} className={styles.rowComment}>
+          {entry.comment}
+        </td>
+        <td data-label={captions.state} />
+      </tr>
+    );
+  }
+
   if (mode === 'readOnly') {
     return (
       <tr>
         {metricCell}
         <td data-label={captions.value} className={styles.readValue}>
           {describeValue(t, format, metric, entry)}
+          <FallbackMark fallback={entry.fallback} />
         </td>
         <td data-label={captions.status}>
           <StatusBadge status={entry.status} setByHand={entry.set_by_hand} />
@@ -473,6 +562,8 @@ function RecordingRow({
               </button>
             )}
           </div>
+          {/* What "Derive" just said names them already. */}
+          {!currentNote && <FallbackMark fallback={entry.fallback} />}
         </td>
         <td data-label={captions.status}>
           <div className={styles.statusField}>

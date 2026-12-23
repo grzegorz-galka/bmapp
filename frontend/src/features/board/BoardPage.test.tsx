@@ -18,8 +18,11 @@ import styles from './board.module.css';
 import type { BoardMetric, Colour, SparklinePoint } from '../../api/metrics';
 import {
   board,
+  CKIP,
   definition,
   FOUR_MISSING,
+  inheritedDefinition,
+  inheritedTile,
   LEADER,
   LEADER_NAME,
   MEETINGS,
@@ -1293,6 +1296,123 @@ describe("a tile's source icon", () => {
 
     const icon = within(tileNamed('Lead time')).getByRole('img', { name: en.sourceIcon.custom });
     expect(icon).toHaveAttribute('title', en.sourceIcon.custom);
+  });
+});
+
+// Requirement: A metric shows its source (metrics), for an inherited metric.
+describe("an inherited metric's source icon", () => {
+  function tileNamed(name: string): HTMLElement {
+    return screen.getByRole('heading', { name }).closest('li')!;
+  }
+
+  it('An inherited metric', async () => {
+    fixtures.boards['m-2026-10-14'] = board('2026-10-14', { metrics: [inheritedTile()] });
+    await renderBoard();
+    await screen.findByRole('heading', { name: 'OTIF-Etap' });
+
+    const icon = within(tileNamed('OTIF-Etap')).getByRole('img', {
+      name: 'Inherited from CKI-P',
+    });
+    expect(icon).toHaveAttribute('title', 'Inherited from CKI-P');
+  });
+
+  it("An inherited project's metric", async () => {
+    fixtures.boards['m-2026-10-14'] = board('2026-10-14', {
+      metrics: [
+        inheritedTile({
+          metric: inheritedDefinition({
+            id: 'metric-budget',
+            name: 'Budget consumed',
+            project: { id: 'prj-1', code: 'PRJ-042', name: 'Billing rewrite', active: true },
+          }),
+        }),
+      ],
+    });
+    await renderBoard();
+    await screen.findByRole('heading', { name: 'PRJ-042 · Budget consumed' });
+
+    const icon = within(tileNamed('PRJ-042 · Budget consumed')).getByRole('img', {
+      name: 'Inherited from CKI-P, project PRJ-042',
+    });
+    expect(icon).toHaveAttribute('title', 'Inherited from CKI-P, project PRJ-042');
+  });
+});
+
+// Requirement: The board shows an inherited metric (metric-values).
+describe('the board shows an inherited metric', () => {
+  const ON_13TH = 'Tue, 13 Oct 2026';
+
+  it('An inherited value on the board', async () => {
+    fixtures.boards['m-2026-10-14'] = board('2026-10-14', { metrics: [inheritedTile()] });
+    await renderBoard();
+    const tileItem = (await screen.findByRole('heading', { name: 'OTIF-Etap' })).closest('li')!;
+
+    expect(tileItem.querySelector(`.${styles.tileValue}`)).toHaveTextContent(/^92$/);
+    expect(tileItem).toHaveTextContent(`From ${ON_13TH}`);
+    // The team the value comes from is named to assistive technology too.
+    expect(
+      within(tileItem).getByText(`From the meeting of ${CKIP.name} on ${ON_13TH}`),
+    ).toHaveClass('visually-hidden');
+    expect(tileItem).toHaveAttribute('data-status', 'green');
+  });
+
+  it('No data yet', async () => {
+    fixtures.boards['m-2026-10-14'] = board('2026-10-14', {
+      metrics: [
+        inheritedTile({
+          value: null,
+          // Even were a colour sent, an empty week shows none.
+          status: 'amber',
+          read_at: null,
+          previous: '88',
+          change: null,
+        }),
+      ],
+    });
+    await renderBoard();
+    const tileItem = (await screen.findByRole('heading', { name: 'OTIF-Etap' })).closest('li')!;
+
+    expect(tileItem.querySelector(`.${styles.tileValue}`)).toHaveTextContent(en.inherited.noData);
+    expect(tileItem).toHaveAttribute('data-status', 'no_data');
+    expect(within(tileItem).getByRole('button', { name: /^No data\./ })).toHaveAttribute(
+      'data-status',
+      'no_data',
+    );
+    expect(tileItem).not.toHaveTextContent('88');
+    expect(within(tileItem).queryByText(/^From /)).toBeNull();
+  });
+});
+
+// Requirement: A saved fallback is shown with the value (derived-metrics).
+describe('a tile with a saved fallback', () => {
+  it('carries the warning beside its value', async () => {
+    fixtures.boards['m-2026-10-14'] = board('2026-10-14', {
+      metrics: [
+        tile({
+          fallback: [
+            {
+              team: CKIP,
+              metric: {
+                id: 'metric-prj-042-rag',
+                name: 'RAG Status',
+                project: { id: 'prj-1', code: 'PRJ-042', name: 'Billing rewrite', active: true },
+                product: null,
+              },
+              meeting_id: 'm-ckip-2026-10-06',
+              date: '2026-10-06',
+            },
+          ],
+        }),
+      ],
+    });
+    await renderBoard();
+    const tileItem = (await screen.findByRole('heading', { name: 'Revenue' })).closest('li')!;
+
+    expect(
+      within(tileItem).getByRole('button', {
+        name: `${en.inherited.fallbackTitle}: PRJ-042 · RAG Status of CKI-P, from Tue, 6 Oct 2026`,
+      }),
+    ).toHaveTextContent(en.inherited.fallbackTitle);
   });
 });
 

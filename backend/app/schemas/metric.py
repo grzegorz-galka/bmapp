@@ -348,6 +348,19 @@ class _MetricGroupName(BaseModel):
         return trimmed
 
 
+class MetricInherit(BaseModel):
+    """A request to place another team's metric on this board, inherited.
+
+    Only what the receiving board sets: its group, its hiding and its owner,
+    a contact among the board's team's members. Shown unless asked otherwise.
+    """
+
+    metric_id: uuid.UUID
+    group_id: uuid.UUID | None = None
+    hidden: bool = False
+    owner_employee_id: uuid.UUID | None = None
+
+
 class MetricGroupCreate(_MetricGroupName):
     """A request to add a group to a board, after its other groups."""
 
@@ -503,6 +516,14 @@ def _ordered(*bounds: Decimal | None) -> bool:
     return all(low <= high for low, high in pairwise(present))
 
 
+class FallbackWrite(BaseModel):
+    """An inherited source an aggregate read in the ISO week before, as a write names it."""
+
+    #: The source metric, and its owning team's meeting its value was read at.
+    metric_id: uuid.UUID
+    meeting_id: uuid.UUID
+
+
 class MetricValueWrite(BaseModel):
     """What is recorded for a metric at a meeting. Replaces what was there.
 
@@ -510,7 +531,9 @@ class MetricValueWrite(BaseModel):
     ambiguous between "leave alone" and "clear". `rag` is a RAG metric's value,
     and then the number and the colour set by hand are null. It may be left out
     for a number metric only, which `record_value` checks. `reason` is read only
-    for an administrator's correction at a frozen meeting.
+    for an administrator's correction at a frozen meeting. `fallback` names the
+    sources an aggregate's derived number read in the week before; a write
+    without it clears those stored, so a typed number carries none.
     """
 
     value: ExactDecimal | None
@@ -519,6 +542,7 @@ class MetricValueWrite(BaseModel):
     rag: Colour | None = None
     comment: str | None
     reason: str | None = None
+    fallback: list[FallbackWrite] = []
 
     @field_validator("value")
     @classmethod
@@ -667,7 +691,12 @@ class AggregateTypeRead(NamedRead):
 
 
 class AggregateGapRead(_MetricParentRead):
-    """An active project or product with no metric of an aggregate's type."""
+    """An active project or product with no metric of an aggregate's type.
+
+    With the team that owns it: the board's own, or one it inherits a metric of.
+    """
+
+    team: NamedRead
 
 
 class AggregateRead(BaseModel):
@@ -708,6 +737,11 @@ class MetricDefinitionRead(_MetricParentRead):
 
     id: uuid.UUID
     team_id: uuid.UUID
+    #: The team that owns the metric: the board's own, unless it is inherited.
+    team: NamedRead
+    #: Whether the board only inherits the metric: it is changed and recorded
+    #: on its owning team's board.
+    inherited: bool
     name: str
     unit: str
     decimals: int
@@ -777,6 +811,9 @@ class DerivedSource(BaseModel):
     previous: DerivedReading | None
     #: For a weighted mean, the weight this source's number was given; else none.
     weight: ExactDecimal | None = None
+    #: An aggregate's inherited source read in the ISO week before, for want
+    #: of a value in the meeting's week; `meeting_id` and `date` say where.
+    fallback: bool = False
 
 
 class DerivedValue(BaseModel):
@@ -790,6 +827,22 @@ class DerivedValue(BaseModel):
     sources: list[DerivedSource]
     #: As the metric's derivation reads it; None when the sources are named.
     aggregate: AggregateRead | None = None
+
+
+class ReadAt(BaseModel):
+    """The owning team's meeting an inherited metric's value is read at."""
+
+    meeting_id: uuid.UUID
+    date: datetime.date
+
+
+class FallbackRead(BaseModel):
+    """An inherited source a saved number read in the week before: what, whose and from when."""
+
+    team: NamedRead
+    metric: NamedMetricRead
+    meeting_id: uuid.UUID
+    date: datetime.date
 
 
 class MetricValueRead(BaseModel):
@@ -807,6 +860,8 @@ class MetricValueRead(BaseModel):
     recorded_by_email: str | None
     recorded_by_display_name: str | None
     recorded_at: datetime.datetime | None
+    #: The sources the number read in the week before, as it was saved.
+    fallback: list[FallbackRead]
 
 
 class SparklinePoint(BaseModel):
@@ -844,6 +899,12 @@ class BoardMetric(BaseModel):
     previous_4_rag: Colour | None
     improvement_4: bool | None
     sparkline: list[SparklinePoint]
+    #: For an inherited metric, its owning team's meeting in this meeting's
+    #: ISO week, with or without a value; none without one, or for the
+    #: board's own metric. Its date is what the value, if any, is judged on.
+    read_at: ReadAt | None
+    #: The sources the value read in the week before, as it was saved.
+    fallback: list[FallbackRead]
 
 
 class MissingMetric(_MetricParentRead):
@@ -885,6 +946,9 @@ class TrendPoint(BaseModel):
     manual_status: Colour | None
     comment: str | None
     threshold: ThresholdRead | None
+    #: As on a board's tile: an inherited metric's owning meeting that week.
+    read_at: ReadAt | None
+    fallback: list[FallbackRead]
 
 
 class CorrectionRead(BaseModel):

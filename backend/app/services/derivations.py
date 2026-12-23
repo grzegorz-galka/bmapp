@@ -14,7 +14,7 @@ from collections.abc import Iterable, Sequence
 from decimal import ROUND_HALF_EVEN, Decimal
 from typing import Protocol
 
-from sqlalchemy import UUID, cast, exists, func, null, or_, select, tuple_, union_all
+from sqlalchemy import UUID, cast, exists, func, null, or_, select, tuple_, union
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -147,13 +147,16 @@ def check_derivation(
 ) -> None:
     """Refuse a derivation with the wrong number of sources, or a source that cannot be.
 
-    Each source is checked in order - on its board, not the metric itself,
+    Each source is checked in order - on its owning team's board, not the metric itself,
     not given before, holding a number, weighted if and only if the kind is a weighted mean -
     and the first that fails is reported against itself.
     `metric` is none for a metric not yet added, which cannot name itself.
     One statement however many sources there are. An aggregate is checked
     against its type instead.
     """
+    # Here, as `metrics` imports this module.
+    from app.services.metrics import own_placement
+
     sources = derivation.sources
     if derivation.aggregate is not None:
         if sources:
@@ -172,7 +175,11 @@ def check_derivation(
         for placed_team, placed_metric, domain in session.execute(
             select(BoardMetric.team_id, BoardMetric.metric_id, Metric.value_domain)
             .join(Metric, Metric.id == BoardMetric.metric_id)
-            .where(tuple_(BoardMetric.team_id, BoardMetric.metric_id).in_(pairs))
+            .where(
+                tuple_(BoardMetric.team_id, BoardMetric.metric_id).in_(pairs),
+                # On its owning team's board, never on one that only inherits it.
+                own_placement(),
+            )
         ).tuples()
     }
     seen: set[tuple[uuid.UUID, uuid.UUID]] = set()
@@ -265,11 +272,11 @@ def set_derivation(session: Session, metric: Metric, derivation: DerivationWrite
 
 
 def load_derivations(session: Session, metrics: Iterable[Metric]) -> None:
-    """Load the sources of every derived metric among these, all of one board.
+    """Load the sources of every derived metric among these, own or inherited.
 
     A list of a board's metrics reads each one's derivation; loading them
     one metric at a time would cost a statement per derived metric. Named
-    sources take one statement and aggregates those of `aggregate_sources`,
+    sources take one statement and aggregates the two of `aggregate_sources`,
     each only when there is any. Everything that returns a metric goes
     through here: an aggregate never loaded cannot be read.
     """
@@ -299,54 +306,77 @@ def load_derivations(session: Session, metrics: Iterable[Metric]) -> None:
 def aggregate_sources(
     session: Session, metrics: Sequence[Metric]
 ) -> dict[uuid.UUID, AggregateFound]:
-    """What each of one board's aggregates finds now, by the aggregate metric's identifier.
+    """What each of these aggregates finds now, by the aggregate metric's identifier.
 
     The one place that knows which metrics an aggregate covers: those linked
-    to its type that belong to an active project, or product, of the team and
-    are active on the board, hidden or not. By the project's code or the
-    product's name, then by the metric's; the projects or products without
-    one beside them. Two statements however many aggregates, none without any.
+    to its type that are active on its owning team's board, hidden or not,
+    and belong to an active project, or product, of that team or are
+    inherited with one. Each source names the team that owns it, so another
+    team's is read at that team's meetings. By the project's code or the
+    product's name, then by the metric's; beside them the active projects or
+    products without one, the team's own and those it inherits a metric of.
+    An aggregate a board inherits finds its sources on its owning team's
+    board, as that team defined it. Two statements however many aggregates,
+    of however many teams; none without any.
     """
     # Here, as `metrics` imports this module.
-    from app.services.metrics import active_placement
+    from app.services.metrics import active_placement, inherited_placement
 
     if not metrics:
         return {}
-    [team_id] = {metric.team_id for metric in metrics}
-    of_parent: defaultdict[tuple[uuid.UUID | None, uuid.UUID | None], list[DerivationSourceRef]] = (
-        defaultdict(list)
-    )
-    for team, source in session.execute(
-        select(Team, Metric)
-        .select_from(BoardMetric)
-        .join(Team, Team.id == BoardMetric.team_id)
+    team_ids = {metric.team_id for metric in metrics}
+    of_parent: defaultdict[
+        tuple[uuid.UUID, uuid.UUID | None, uuid.UUID | None], list[DerivationSourceRef]
+    ] = defaultdict(list)
+    # The metric's own team comes joined with it: an inherited source names
+    # its owning team, not the board it is placed on.
+    for board, source in session.execute(
+        select(BoardMetric.team_id, Metric)
         .join(Metric, Metric.id == BoardMetric.metric_id)
         .where(
-            BoardMetric.team_id == team_id,
+            BoardMetric.team_id.in_(team_ids),
             Metric.metric_type_id.in_({metric.aggregate_metric_type_id for metric in metrics}),
             or_(Metric.project_id.is_not(None), Metric.product_id.is_not(None)),
             active_placement(),
         )
         .order_by(func.lower(Metric.name))
     ).tuples():
-        of_parent[source.metric_type_id, source.project_id or source.product_id].append(
-            DerivationSourceRef(team, source, None)
+        of_parent[board, source.metric_type_id, source.project_id or source.product_id].append(
+            DerivationSourceRef(source.team, source, None)
         )
     none = cast(null(), UUID)
-    active = union_all(
-        select(Project.id.label("project_id"), none.label("product_id")).where(
-            Project.team_id == team_id, Project.active
+    inherited = (
+        select(BoardMetric.team_id, Metric.project_id, Metric.product_id)
+        .join(Metric, Metric.id == BoardMetric.metric_id)
+        .where(BoardMetric.team_id.in_(team_ids), inherited_placement())
+        .subquery()
+    )
+    # UNION, not UNION ALL: a project the board inherits two metrics of is one.
+    active = union(
+        select(
+            Project.team_id.label("board"),
+            Project.id.label("project_id"),
+            none.label("product_id"),
+        ).where(Project.team_id.in_(team_ids), Project.active),
+        select(Product.team_id, none, Product.id).where(
+            Product.team_id.in_(team_ids), Product.active
         ),
-        select(none, Product.id).where(Product.team_id == team_id, Product.active),
+        select(inherited.c.team_id, Project.id, none)
+        .join(Project, Project.id == inherited.c.project_id)
+        .where(Project.active),
+        select(inherited.c.team_id, none, Product.id)
+        .join(Product, Product.id == inherited.c.product_id)
+        .where(Product.active),
     ).subquery()
-    # Each row has one of the two.
-    parents: Sequence[tuple[Project | None, Product | None]] = (
+    # Each row has one of the two, and the team that owns it.
+    parents: Sequence[tuple[uuid.UUID, Project | None, Product | None, Team]] = (
         session.execute(
-            select(Project, Product)
+            select(active.c.board, Project, Product, Team)
             .select_from(active)
             .outerjoin(Project, Project.id == active.c.project_id)
             .outerjoin(Product, Product.id == active.c.product_id)
-            .order_by(func.lower(Project.code), func.lower(Product.name))
+            .join(Team, Team.id == func.coalesce(Project.team_id, Product.team_id))
+            .order_by(func.lower(Project.code), func.lower(Product.name), func.lower(Team.name))
         )
         .tuples()
         .all()
@@ -355,15 +385,15 @@ def aggregate_sources(
     result: dict[uuid.UUID, AggregateFound] = {}
     for metric in metrics:
         found = AggregateFound(sources=[], without_metric=[])
-        for project, product in parents:
+        for board, project, product, team in parents:
             parent = project if metric.aggregate_scope is AggregateScope.PROJECTS else product
-            if parent is None:
+            if board != metric.team_id or parent is None:
                 continue
-            own = of_parent.get((metric.aggregate_metric_type_id, parent.id))
+            own = of_parent.get((board, metric.aggregate_metric_type_id, parent.id))
             if own:
                 found.sources.extend(own)
             else:
-                found.without_metric.append(AggregateGap(project, product))
+                found.without_metric.append(AggregateGap(project, product, team))
         result[metric.id] = found
     return result
 

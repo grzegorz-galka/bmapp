@@ -194,13 +194,25 @@ export interface DerivationSource {
   weight: string | null;
 }
 
+/** A team as a metric read names it: its identifier and name. */
+export interface NamedTeam {
+  id: string;
+  name: string;
+}
+
+/** An active project or product in an aggregate's scope with no metric of its type. */
+export interface AggregateGap extends MetricParent {
+  /** The team that owns it: the board's own, or one the board inherits a metric of. */
+  team: NamedTeam;
+}
+
 export interface Aggregate {
   scope: AggregateScope;
   metric_type: { id: string; name: string; value_domain: ValueDomain };
   /** Set exactly for a colour kind. */
   colour: Colour | null;
   /** The active projects or products in the scope with no metric of the type. */
-  without_metric: MetricParent[];
+  without_metric: AggregateGap[];
 }
 
 export interface Derivation {
@@ -213,6 +225,13 @@ export interface Derivation {
 export interface MetricDefinition extends MetricParent {
   id: string;
   team_id: string;
+  /** The team that owns the metric: the board's own, unless it is inherited. */
+  team: NamedTeam;
+  /**
+   * The board only inherits it: it is changed and recorded on its owning
+   * team's board, and this board sets only its group, owner and hiding.
+   */
+  inherited: boolean;
   /** The metric type it follows, or none. */
   metric_type: LinkedMetricType | null;
   name: string;
@@ -287,6 +306,17 @@ export interface LinkedMetricCreate extends MetricPlacementCreate {
 export type MetricCreate = OwnMetricCreate | LinkedMetricCreate;
 
 /**
+ * Another team's metric placed on this board, read-only. Only what the
+ * receiving board sets: its group, hiding (shown when left out) and owner.
+ */
+export interface MetricInherit {
+  metric_id: string;
+  group_id?: string | null;
+  hidden?: boolean;
+  owner_employee_id?: string | null;
+}
+
+/**
  * A partial change: a key left out is left alone. The direction cannot change,
  * nor the project or product a metric belongs to.
  * A new `group_id` puts the metric last in that group; `null` ungroups it.
@@ -327,6 +357,32 @@ export interface MetricValueWrite {
   comment: string | null;
   /** Only read for an administrator's correction at a frozen meeting. */
   reason?: string;
+  /**
+   * The inherited sources a derived aggregate read in the week before, as
+   * deriving reported them. Left out, any stored ones are cleared.
+   */
+  fallback?: FallbackWrite[];
+}
+
+/** An inherited source read in the week before, as a write names it. */
+export interface FallbackWrite {
+  metric_id: string;
+  /** The source's owning team's meeting its value was read at. */
+  meeting_id: string;
+}
+
+/** An inherited source a saved number read in the week before: what, whose and from when. */
+export interface Fallback {
+  team: NamedTeam;
+  metric: NamedMetric;
+  meeting_id: string;
+  date: string;
+}
+
+/** The owning team's meeting an inherited metric's value is read at. */
+export interface ReadAt {
+  meeting_id: string;
+  date: string;
 }
 
 export interface MetricValue {
@@ -341,6 +397,8 @@ export interface MetricValue {
   recorded_by_email: string | null;
   recorded_by_display_name: string | null;
   recorded_at: string | null;
+  /** The sources the number read in the week before, as it was saved. */
+  fallback: Fallback[];
 }
 
 export interface SparklinePoint {
@@ -373,6 +431,14 @@ export interface BoardMetric {
   previous_4_rag: Colour | null;
   improvement_4: boolean | null;
   sparkline: SparklinePoint[];
+  /**
+   * For an inherited metric, its owning team's meeting in this meeting's ISO
+   * week, with or without a value; null if that team did not meet, and for
+   * the board's own metric.
+   */
+  read_at: ReadAt | null;
+  /** The sources the value read in the week before, as it was saved. */
+  fallback: Fallback[];
 }
 
 export interface MissingMetric extends MetricParent {
@@ -408,6 +474,11 @@ export interface DerivedSource extends Omit<DerivedReading, 'value'> {
   previous: DerivedReading | null;
   /** The source's weight on a `weighted_mean`, null on any other kind. */
   weight: string | null;
+  /**
+   * An aggregate's inherited source read in the week before, for want of a
+   * value in the meeting's week; `meeting_id` and `date` say where.
+   */
+  fallback: boolean;
 }
 
 /** A derived number and the numbers it was worked out from. Nothing is recorded. */
@@ -428,6 +499,9 @@ export interface TrendPoint {
   manual_status: Colour | null;
   comment: string | null;
   threshold: Threshold | null;
+  /** As on a board's tile: an inherited metric's owning team's meeting that week. */
+  read_at: ReadAt | null;
+  fallback: Fallback[];
 }
 
 export interface Correction {
@@ -480,6 +554,22 @@ export function changeMetric(
   });
 }
 
+/**
+ * Place another team's metric on the board, read-only. Refused with
+ * `metric.not_found`, `metric_inherit.own_team`, `metric_inherit.duplicate`,
+ * `metric_inherit.retired` or `metric_owner.not_member`.
+ */
+export function inheritMetric(teamId: string, body: MetricInherit): Promise<Metric> {
+  return request<Metric>(`/teams/${enc(teamId)}/inherited-metrics`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/**
+ * Delete a metric with no values, or stop inheriting one. Refused with
+ * `metric.inherited_elsewhere` while another board inherits it.
+ */
 export function deleteMetric(teamId: string, metricId: string): Promise<void> {
   return request<void>(`${metricsPath(teamId)}/${enc(metricId)}`, { method: 'DELETE' });
 }

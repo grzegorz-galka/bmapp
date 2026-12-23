@@ -16,9 +16,9 @@ from fastapi.testclient import TestClient
 from tests.integration.dashboard_api import freeze_today, team_with
 from tests.integration.meetings_api import open_meeting
 from tests.integration.metric_types_api import add_rag_metric
-from tests.integration.metrics_api import add_metric, board_of, record
+from tests.integration.metrics_api import CKIP_LEADER, add_metric, board_of, inherit, record
 from tests.integration.pulse_api import answer, remove, results_of
-from tests.integration.teams_api import LEADER_EMAIL, member_id
+from tests.integration.teams_api import LEADER_EMAIL, member_id, register
 
 pytestmark = pytest.mark.integration
 
@@ -132,3 +132,19 @@ def test_a_rag_metric_is_owed_until_it_has_a_status(
     record(client, team["id"], meeting["id"], health["id"], rag="green")
 
     assert owing(client, team["id"], meeting["id"]) == (0, [])
+
+
+def test_an_inherited_metric_is_not_owed(client: TestClient, client_as: ClientAs) -> None:
+    """Scenario: An inherited metric is not owed."""
+    ckip = register(client, "CKI-P", CKIP_LEADER)["id"]
+    zarzad = team_with(client, "Zarząd", JAN)
+    meeting = open_meeting(client, zarzad["id"], "2026-10-14")["id"]
+    open_meeting(client, ckip, "2026-10-13")
+    own = add_metric(client, zarzad["id"], "Lead time", owner_employee_id=member_id(zarzad, JAN))
+    record(client, zarzad["id"], meeting, own["id"], value="3")
+    otif = add_metric(client, ckip, "OTIF-Etap")["id"]
+    inherit(client, zarzad["id"], otif, owner_employee_id=member_id(zarzad, JAN))
+    for email in (LEADER_EMAIL, JAN):
+        answer(client_as(email), zarzad["id"], meeting)
+
+    assert owing(client, zarzad["id"], meeting) == (0, [])

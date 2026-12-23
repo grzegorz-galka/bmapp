@@ -77,3 +77,8 @@
   font-size: var(--fs-sm);
   color: var(--ink-2);
 }
+
+/* After .hint, whose margin it overrides. */
+.sectionHint {
+  margin-bottom: var(--sp-3);
+}

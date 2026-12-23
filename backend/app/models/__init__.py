@@ -27,6 +27,7 @@ from app.models.metric import (
     MetricType,
     MetricValue,
     MetricValueCorrection,
+    MetricValueFallback,
 )
 from app.models.project import (
     PRODUCT_JIRA_URL_MAX_LENGTH,
@@ -78,6 +79,7 @@ __all__ = [
     "MetricType",
     "MetricValue",
     "MetricValueCorrection",
+    "MetricValueFallback",
     "Problem",
     "Product",
     "Project",

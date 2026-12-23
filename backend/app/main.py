@@ -12,6 +12,8 @@ from app.api import (
     dashboard_router,
     employees_router,
     health_router,
+    inherited_metrics_router,
+    inherited_parents_router,
     meetings_router,
     metric_groups_router,
     metric_types_router,
@@ -75,6 +77,7 @@ app.include_router(employees_router)
 app.include_router(teams_router)
 app.include_router(meetings_router)
 app.include_router(metrics_router)
+app.include_router(inherited_metrics_router)
 app.include_router(metric_groups_router)
 app.include_router(metric_types_router)
 app.include_router(metric_values_router)
@@ -82,6 +85,7 @@ app.include_router(pulse_router)
 app.include_router(problems_router)
 app.include_router(tasks_router)
 app.include_router(projects_router)
+app.include_router(inherited_parents_router)
 app.include_router(products_router)
 
 

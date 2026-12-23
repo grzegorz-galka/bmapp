@@ -22,8 +22,11 @@ import {
   aggregateMetric,
   aggregateOf,
   board,
+  CKIP,
   definition,
   errorResponse,
+  inheritedDefinition,
+  inheritedTile,
   foundIn,
   jsonResponse,
   MEETINGS,
@@ -32,6 +35,7 @@ import {
   MONDAY,
   productParent,
   projectParent,
+  gap,
   RAG_TYPE,
   ragDefinition,
   ragTile,
@@ -944,6 +948,7 @@ describe('derive in the recording view', () => {
         rag: null,
         previous: null,
         weight: null,
+        fallback: false,
       })),
       aggregate: null,
     };
@@ -1017,6 +1022,7 @@ describe('derive in the recording view', () => {
           value: NUMBERS[index]!,
           rag: null,
           previous: null,
+          fallback: false,
         })),
         aggregate: null,
       } satisfies DerivedValue);
@@ -1146,6 +1152,7 @@ describe('derive in the recording view', () => {
             rag: null,
             previous: { meeting_id: 'm-2026-09-30', date: '2026-09-30', value: '395' },
             weight: null,
+            fallback: false,
           },
         ],
         aggregate: null,
@@ -1279,7 +1286,7 @@ function messageLine(metric: string): HTMLElement | null {
 }
 
 const NUMBER_TYPE = { id: 'type-budget', name: 'Budget consumed', value_domain: 'number' } as const;
-const GAP = { without_metric: [projectParent('PRJ-050')] };
+const GAP = { without_metric: [gap(projectParent('PRJ-050'))] };
 
 /** "At risk" on the board, with the number recorded for it. */
 function atRisk(answer: DerivedValue, value: string | null, metric?: Partial<MetricDefinition>) {
@@ -1352,7 +1359,7 @@ describe('derive an aggregate in the recording view', () => {
           scope: 'products',
           metric_type: NUMBER_TYPE,
           colour: null,
-          without_metric: [productParent('Archive'), productParent('Search')],
+          without_metric: [gap(productParent('Archive')), gap(productParent('Search'))],
         }),
       },
     );
@@ -1661,5 +1668,184 @@ describe('the recording view points out a stale aggregate', () => {
 
     await settled(0);
     expect(derivedMetrics()).toEqual([]);
+  });
+});
+
+// Requirement: The recording view shows an inherited metric read-only (metric-values).
+describe('the recording view shows an inherited metric read-only', () => {
+  const rowOf = (name: string) =>
+    screen.getByRole('rowheader', { name: new RegExp(`^${name}`) }).closest('tr')!;
+
+  it('An inherited metric while recording', async () => {
+    fixtures.boards['m-2026-10-14'] = board('2026-10-14', {
+      metrics: [
+        tile(),
+        inheritedTile({
+          comment: 'Two late deliveries',
+          // Derived on CKI-P's board: deriving is not offered here either.
+          metric: inheritedDefinition({
+            derivation: { kind: 'mean', sources: [], aggregate: null },
+          }),
+        }),
+      ],
+    });
+    await openRecording();
+
+    const row = rowOf('OTIF-Etap');
+    expect(row).toHaveTextContent('92');
+    expect(row).toHaveTextContent('From Tue, 13 Oct 2026');
+    expect(row).toHaveTextContent(`Recorded by ${CKIP.name}`);
+    expect(row).toHaveTextContent('Two late deliveries');
+    expect(within(row).queryByRole('textbox')).toBeNull();
+    expect(within(row).queryByRole('combobox')).toBeNull();
+    expect(within(row).queryByRole('button')).toBeNull();
+    // The board's own metric is still recorded as before.
+    expect(screen.getByRole('textbox', { name: 'Value: Revenue' })).toBeInTheDocument();
+  });
+
+  it('says No data yet for a week its team recorded nothing', async () => {
+    fixtures.boards['m-2026-10-14'] = board('2026-10-14', {
+      metrics: [tile(), inheritedTile({ value: null, status: 'no_data', read_at: null })],
+    });
+    await openRecording();
+
+    const row = rowOf('OTIF-Etap');
+    expect(row).toHaveTextContent(en.inherited.noData);
+    expect(row).toHaveTextContent(en.status.no_data);
+    expect(within(row).queryByText(/^From /)).toBeNull();
+  });
+
+  it('The view switch leaves it out', async () => {
+    const own = ['Revenue', 'NPS', 'Lead time', 'Open bugs'].map((name, index) =>
+      tile({
+        metric: definition({ id: `metric-${index}`, name }),
+        value: index < 3 ? '90' : null,
+      }),
+    );
+    fixtures.boards['m-2026-10-14'] = board('2026-10-14', {
+      metrics: [...own, inheritedTile()],
+      completeness: {
+        recorded: 3,
+        total: 4,
+        missing: [
+          { metric_id: 'metric-3', name: 'Open bugs', owner: null, project: null, product: null },
+        ],
+        owing: 0,
+      },
+    });
+    await openRecording();
+
+    expect(screen.getByRole('button', { name: 'Metrics 3/4' })).toBeInTheDocument();
+    expect(screen.getByText('Recorded: 3 of 4')).toBeInTheDocument();
+  });
+});
+
+// Requirement: A saved fallback is shown with the value (derived-metrics).
+describe('a saved fallback in the recording view', () => {
+  const ON_6TH = 'Tue, 6 Oct 2026';
+  const ENTRY = `PRJ-042 · Health of ${CKIP.name}, from ${ON_6TH}`;
+
+  /** Red counted over PRJ-041 and CKI-P's PRJ-042, the latter read in the week before. */
+  function withFallback(): DerivedValue {
+    const answer = aggregateAnswer('1', foundIn('green', 'red'));
+    const [own, inherited] = answer.sources;
+    return {
+      ...answer,
+      sources: [
+        own!,
+        {
+          ...inherited!,
+          team: CKIP,
+          meeting_id: 'm-ckip-2026-10-06',
+          date: '2026-10-06',
+          fallback: true,
+        },
+      ],
+    };
+  }
+
+  async function deriveOn(answer: DerivedValue) {
+    fixtures.boards['m-2026-10-14'] = board('2026-10-14', { metrics: [atRisk(answer, null)] });
+    fixtures.derive = () => jsonResponse(answer);
+    const user = await openRecording();
+    await user.click(screen.getByRole('button', { name: 'Derive: At risk' }));
+    return user;
+  }
+
+  it('Deriving shows the fallback before saving', async () => {
+    // The save never answers: what the row says is said before it is saved.
+    fixtures.write = () =>
+      ({ ok: true, status: 200, json: () => new Promise(() => {}) }) as Response;
+    await deriveOn(withFallback());
+
+    expect(await screen.findByText(ENTRY)).toBeInTheDocument();
+    expect(messageLine('At risk')).toHaveTextContent(en.inherited.fallbackNote);
+    expect(screen.getByText(en.recording.saving)).toBeInTheDocument();
+  });
+
+  it('saving sends the fallbacks of the answer', async () => {
+    await deriveOn(withFallback());
+
+    expect(await screen.findByText(en.recording.saved)).toBeInTheDocument();
+    expect(lastWrite()).toEqual({
+      url: `/api/teams/${TEAM_ID}/meetings/m-2026-10-14/values/metric-at-risk`,
+      body: {
+        value: '1',
+        manual_status: null,
+        comment: null,
+        fallback: [{ metric_id: 'metric-PRJ-042', meeting_id: 'm-ckip-2026-10-06' }],
+      },
+    });
+  });
+
+  it('a number typed over the derived one sends no fallback', async () => {
+    const user = await deriveOn(withFallback());
+    await screen.findByText(en.recording.saved);
+
+    const field = screen.getByRole('textbox', { name: 'Value: At risk' });
+    await user.clear(field);
+    await user.type(field, '3');
+    await user.tab();
+
+    await waitFor(() =>
+      expect(lastWrite().body).toEqual({ value: '3', manual_status: null, comment: null }),
+    );
+    expect(screen.queryByText(ENTRY)).toBeNull();
+  });
+
+  it('a saved fallback is warned of on its row, and kept when the comment changes', async () => {
+    const answer = withFallback();
+    fixtures.boards['m-2026-10-14'] = board('2026-10-14', {
+      metrics: [
+        {
+          ...atRisk(answer, '1'),
+          fallback: [
+            {
+              team: CKIP,
+              metric: answer.sources[1]!.metric,
+              meeting_id: 'm-ckip-2026-10-06',
+              date: '2026-10-06',
+            },
+          ],
+        },
+      ],
+    });
+    const user = await openRecording();
+
+    expect(
+      screen.getByRole('button', { name: `${en.inherited.fallbackTitle}: ${ENTRY}` }),
+    ).toHaveTextContent(en.inherited.fallbackTitle);
+
+    await user.type(screen.getByRole('textbox', { name: 'Comment: At risk' }), 'Checked');
+    await user.tab();
+
+    await waitFor(() =>
+      expect(lastWrite().body).toEqual({
+        value: '1',
+        manual_status: null,
+        comment: 'Checked',
+        fallback: [{ metric_id: 'metric-PRJ-042', meeting_id: 'm-ckip-2026-10-06' }],
+      }),
+    );
   });
 });

@@ -16,6 +16,7 @@ import { useThresholds, useTrend } from '../metrics/useMetrics';
 import { Modal } from '../../components/Modal';
 import { notDerivedMessage, sameDecimal, withoutMetricMessage } from './derivationMessages';
 import { plotted, RAG_LEVEL, StatusDot } from './Sparkline';
+import { FallbackMark } from './TileMarks';
 import { useDerivation } from './useBoard';
 import controls from '../../styles/controls.module.css';
 import styles from './board.module.css';
@@ -112,13 +113,19 @@ export function MetricDetail({
             <h2 id={headingId} className={styles.detailHeading}>
               {metricLabel(metric)}
             </h2>
+            {metric.inherited && (
+              <span className={styles.muted}>
+                {t('inherited.from', { team: metric.team.name })}
+              </span>
+            )}
           </span>
           <button ref={close} type="button" className={controls.button} onClick={onClose}>
             {t('detail.close')}
           </button>
         </header>
 
-        {metric.derivation && meeting && (
+        {/* Deriving is its owning team's: this board only reads the number. */}
+        {metric.derivation && meeting && !metric.inherited && (
           <SourcesSection teamId={teamId} metric={metric} meeting={meeting} recorded={recorded} />
         )}
 
@@ -159,7 +166,12 @@ export function MetricDetail({
             <h3 id={`${headingId}-values`} className={styles.detailSubheading}>
               {t('detail.valuesHeading')}
             </h3>
-            <ValuesGrid labelledBy={`${headingId}-values`} points={trend.data.points} show={show} />
+            <ValuesGrid
+              labelledBy={`${headingId}-values`}
+              points={trend.data.points}
+              show={show}
+              owningTeam={metric.inherited ? metric.team.name : null}
+            />
 
             <h3 className={styles.detailSubheading}>{t('detail.correctionsHeading')}</h3>
             {trend.data.corrections.length === 0 ? (
@@ -297,7 +309,7 @@ function SourcesTable({
   const delta = derived.kind === 'delta';
   const { aggregate } = derived;
   const rag = aggregate?.metric_type.value_domain === 'rag';
-  const gap = withoutMetricMessage(t, aggregate);
+  const gap = withoutMetricMessage(t, aggregate, metric.team_id);
   // Every place the number has, never rounded to the metric's decimals: a
   // difference in the sixth place is still a difference.
   const exact = (value: string) =>
@@ -469,20 +481,32 @@ function TrendChart({
  * Every meeting with something recorded, newest first, as a grid. The date is
  * the meeting's ISO date as the API sends it, the same in both languages, so
  * it sorts and compares at a glance; the number follows the active language.
+ *
+ * An inherited metric's lists every meeting of the board, recorded or not,
+ * each with the owning team's meeting of that week its number comes from.
  */
 function ValuesGrid({
   labelledBy,
   points,
   show,
+  owningTeam,
 }: {
   labelledBy: string;
   points: TrendPoint[];
   show: (entry: Recorded) => string;
+  /** The owning team of an inherited metric, null for the board's own. */
+  owningTeam: string | null;
 }) {
   const { t } = useTranslation();
+  const inherited = owningTeam !== null;
   const recorded = points
     .filter(
-      (point) => point.value !== null || point.rag || point.manual_status !== null || point.comment,
+      (point) =>
+        inherited ||
+        point.value !== null ||
+        point.rag ||
+        point.manual_status !== null ||
+        point.comment,
     )
     .reverse();
   if (recorded.length === 0) return <p>{t('detail.noValues')}</p>;
@@ -492,6 +516,7 @@ function ValuesGrid({
         <thead>
           <tr>
             <th scope="col">{t('detail.date')}</th>
+            {inherited && <th scope="col">{t('inherited.readAtColumn', { team: owningTeam })}</th>}
             <th scope="col">{t('detail.value')}</th>
             <th scope="col">{t('detail.status')}</th>
             <th scope="col">{t('detail.commentColumn')}</th>
@@ -503,7 +528,11 @@ function ValuesGrid({
               <th scope="row" className={styles.gridDate}>
                 {point.date}
               </th>
-              <td className={styles.gridNumber}>{show(point)}</td>
+              {inherited && <td className={styles.gridDate}>{point.read_at?.date}</td>}
+              <td className={styles.gridNumber}>
+                {show(point)}
+                <FallbackMark fallback={point.fallback} />
+              </td>
               <td>
                 <StatusBadge status={point.status} setByHand={point.set_by_hand} />
               </td>

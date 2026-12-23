@@ -4,10 +4,20 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { en } from '../../i18n/en';
 import { isPopoverOpen } from '../../test/popoverStub';
-import { RAG_TYPE, ragDefinition, ragTile, threshold, tile } from './boardFixture';
+import {
+  CKIP,
+  projectParent,
+  RAG_TYPE,
+  ragDefinition,
+  ragTile,
+  threshold,
+  tile,
+} from './boardFixture';
 import { renderWithLanguage } from '../../test/render';
 import type { Language } from '../../i18n/languages';
-import { ChangeIndicator, RagChangeIndicator, TileBadge } from './TileMarks';
+import { pl } from '../../i18n/pl';
+import type { Fallback } from '../../api/metrics';
+import { ChangeIndicator, FallbackMark, RagChangeIndicator, TileBadge } from './TileMarks';
 
 const PERCENT = { unit: '%', decimals: 1 };
 
@@ -251,5 +261,54 @@ describe('RagChangeIndicator', () => {
     expect(
       screen.getByRole('img', { name: 'Since four meetings earlier: nothing to compare' }),
     ).toHaveTextContent('–4 mtgs');
+  });
+});
+
+// Requirement: A saved fallback is shown with the value (derived-metrics).
+describe('the fallback warning', () => {
+  const PRJ_042: Fallback = {
+    team: CKIP,
+    metric: { id: 'metric-prj-042-rag', name: 'RAG Status', ...projectParent('PRJ-042') },
+    meeting_id: 'm-ckip-2026-10-06',
+    date: '2026-10-06',
+  };
+  const ENTRY = 'PRJ-042 · RAG Status of CKI-P, from Tue, 6 Oct 2026';
+
+  it('The tile warns', async () => {
+    const user = userEvent.setup();
+    await renderWithLanguage(<FallbackMark fallback={[PRJ_042]} />, 'en');
+
+    const button = screen.getByRole('button');
+    // In words, not by colour alone: the sentence in sight, each source in its name.
+    expect(button).toHaveTextContent(en.inherited.fallbackTitle);
+    expect(button).toHaveAccessibleName(`${en.inherited.fallbackTitle}: ${ENTRY}`);
+    const hint = screen.getByRole('tooltip', { hidden: true });
+    expect(button).toHaveAttribute('popovertarget', hint.id);
+
+    await user.click(button);
+
+    expect(isPopoverOpen(hint)).toBe(true);
+    expect(within(hint).getByRole('listitem')).toHaveTextContent(ENTRY);
+  });
+
+  it('names several sources, in Polish', async () => {
+    const other: Fallback = {
+      ...PRJ_042,
+      metric: { ...PRJ_042.metric, id: 'metric-prj-043-rag', ...projectParent('PRJ-043') },
+    };
+    await renderWithLanguage(<FallbackMark fallback={[PRJ_042, other]} />, 'pl');
+
+    expect(screen.getByRole('button')).toHaveTextContent(pl.inherited.fallbackTitleSeveral);
+    expect(
+      within(screen.getByRole('tooltip', { hidden: true })).getAllByRole('listitem', {
+        hidden: true,
+      }),
+    ).toHaveLength(2);
+  });
+
+  it('says nothing without a fallback', async () => {
+    const { container } = await renderWithLanguage(<FallbackMark fallback={[]} />, 'en');
+
+    expect(container).toBeEmptyDOMElement();
   });
 });

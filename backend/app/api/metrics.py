@@ -12,6 +12,7 @@ from app.schemas import (
     MetricChange,
     MetricCreate,
     MetricDefinitionRead,
+    MetricInherit,
     MetricRead,
     MetricTrend,
     ThresholdCreate,
@@ -26,6 +27,7 @@ from app.services.metrics import (
     change_metric,
     delete_metric,
     detach_metric,
+    inherit_metric,
     list_metrics,
     list_thresholds,
     read_threshold,
@@ -34,12 +36,13 @@ from app.services.metrics import (
 )
 
 router = APIRouter(prefix="/teams/{team_id}/metrics", tags=["metrics"])
+inherited_router = APIRouter(prefix="/teams/{team_id}/inherited-metrics", tags=["metrics"])
 
 SessionDependency = Annotated[Session, Depends(get_session)]
 
 
 def _require_configurer(session: Session, current_user: CurrentUser, team_id: uuid.UUID) -> None:
-    """The team's leader or an administrator: what is measured is part of the board."""
+    """The team's leader, a deputy or an administrator: what is measured is part of the board."""
     require(
         may_configure_the_board(
             is_admin=current_user.is_admin,
@@ -79,6 +82,19 @@ def create_metric(
     return _read(with_threshold(session, placement, today()))
 
 
+@inherited_router.post("", response_model=MetricRead, status_code=status.HTTP_201_CREATED)
+def create_inherited_metric(
+    team_id: uuid.UUID,
+    payload: MetricInherit,
+    session: SessionDependency,
+    current_user: CurrentUserDependency,
+) -> MetricRead:
+    """Place another team's metric on the board, read-only. The owning team is not asked."""
+    _require_configurer(session, current_user, team_id)
+    placement = inherit_metric(session, team_id, payload, current_user.email)
+    return _read(with_threshold(session, placement, today()))
+
+
 @router.patch("/{metric_id}", response_model=MetricRead)
 def update_metric(
     team_id: uuid.UUID,
@@ -100,7 +116,7 @@ def remove_metric(
     session: SessionDependency,
     current_user: CurrentUserDependency,
 ) -> Response:
-    """Delete a metric that has no recorded values."""
+    """Delete a metric that has no recorded values, or stop inheriting one."""
     _require_configurer(session, current_user, team_id)
     delete_metric(session, team_id, metric_id, current_user.email)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

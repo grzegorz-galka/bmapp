@@ -36,8 +36,8 @@ export type MetricDraft = Omit<OwnMetricCreate, 'direction'> & {
   direction: Direction | null;
 };
 
-/** What a linked metric inherits, shown read-only in place of its fields. */
-export type Inherited = Pick<MetricType, 'unit' | 'decimals' | 'direction'> & {
+/** What a linked metric takes from its type, shown read-only in place of its fields. */
+export type FromType = Pick<MetricType, 'unit' | 'decimals' | 'direction'> & {
   threshold: Threshold | null;
 };
 
@@ -59,7 +59,7 @@ export type Inherited = Pick<MetricType, 'unit' | 'decimals' | 'direction'> & {
  * or an aggregate without its type or colour, stops the submit before anything
  * is sent.
  *
- * `inherited` replaces the unit, decimals and direction fields with what a
+ * `fromType` replaces the unit, decimals and direction fields with what a
  * linked metric takes from its type; `meanings` replaces them with what a RAG
  * type's colours mean. `afterName` is drawn between the name and those fields.
  */
@@ -76,7 +76,7 @@ export function MetricForm({
   directionFixed = false,
   placement = true,
   derivation,
-  inherited,
+  fromType,
   meanings,
   afterName,
 }: {
@@ -97,14 +97,13 @@ export function MetricForm({
     value: DerivationDraft;
     onChange: (draft: DerivationDraft) => void;
   };
-  inherited?: Inherited;
+  fromType?: FromType;
   meanings?: { value: ColourMeanings; onChange: (meanings: ColourMeanings) => void };
   afterName?: ReactNode;
 }) {
   const { t } = useTranslation();
   const format = useFormat();
   const [stopped, setStopped] = useState(false);
-  const fromType = inherited;
   const shown = [
     ...(fromType || meanings ? ['name'] : DEFINITION_FIELDS),
     ...(meanings ? COLOURS.map((colour) => `${colour}_meaning`) : []),
@@ -182,7 +181,7 @@ export function MetricForm({
     <form className={teamStyles.form} onSubmit={handleSubmit} noValidate>
       {text('name')}
       {afterName}
-      {fromType && <InheritedDefinition id={id('inherited')} inherited={fromType} />}
+      {fromType && <TypeDefinition id={id('from-type')} fromType={fromType} />}
       {meanings && <MeaningsFields idPrefix={idPrefix} {...meanings} fieldError={fieldError} />}
       {!fromType && !meanings && (
         <>
@@ -397,30 +396,30 @@ export function GroupSelect({
  * changes. A RAG type has none of them: it is named as one, with what its
  * colours mean where `meanings` gives them.
  */
-export function InheritedDefinition({
+export function TypeDefinition({
   id,
-  inherited,
+  fromType,
   meanings,
 }: {
   id: string;
-  inherited: Inherited;
+  fromType: FromType;
   meanings?: ColourMeanings;
 }) {
   const { t } = useTranslation();
   const format = useFormat();
-  if (inherited.direction === null) {
+  if (fromType.direction === null) {
     return (
-      <div id={id} className={styles.inheritedRag}>
+      <div id={id} className={styles.typeRag}>
         <p className={styles.hint}>{t('metrics.fromType', { definition: t('rag.kind') })}</p>
         {meanings && <MeaningsList type={meanings} />}
       </div>
     );
   }
   const definition = [
-    describeDirection(t, inherited.direction),
-    inherited.unit,
-    t('metrics.decimals', { count: inherited.decimals }),
-    describeThreshold(t, format, inherited, inherited.threshold),
+    describeDirection(t, fromType.direction),
+    fromType.unit,
+    t('metrics.decimals', { count: fromType.decimals }),
+    describeThreshold(t, format, fromType, fromType.threshold),
   ]
     .filter(Boolean)
     .join(' · ');
